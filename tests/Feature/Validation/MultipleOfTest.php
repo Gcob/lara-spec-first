@@ -11,7 +11,9 @@ use Illuminate\Validation\Validator as LaravelValidator;
  * The rule a generated request puts on a field with `multipleOf`. It decides from the number's digits and exponent,
  * where Laravel's `multiple_of` writes out every digit an exponent stands for, and it refuses a number PHP cannot hold
  * (a JSON `1e400` is read as `INF`). Every other value gets `multiple_of`'s answer, so it is run through a real
- * validator with Laravel's own rule as the reference: "answers as `multiple_of` does" is the claim a seeded loop pins.
+ * validator with Laravel's own rule as the reference: "answers as `multiple_of` does" is the claim a seeded loop pins,
+ * with the exponent range Laravel's rule has from 12.74 and 13.44 lifted on the reference, since the rule judges an
+ * exponent outside it on purpose and a test of its own pins that departure.
  *
  * @see docs/guide/code-generation/request-validation.md — "Every constraint maps or reports"
  */
@@ -209,11 +211,12 @@ it('keeps the divisor it was built with', function (): void {
     expect((new MultipleOf('0.25'))->divisor)->toBe('0.25');
 });
 
-// Laravel's `multiple_of` writes out every digit an exponent stands for: `1e50000000` takes over 2 seconds and 100 MB,
-// and `1e80000000` exhausts a 128 MB limit, a fatal that no `catch` turns into a `422`. The rule reads the digits and
-// the exponent, so each row costs milliseconds and a few bytes, and the answer is the exact one: `10^n` is a multiple
-// of 2, and of `0.25` once `n` is 2, whatever `n` is, and never of 3 or 7. A text whose exponent PHP cannot hold is
-// judged like any other (it passes by 2), where Laravel's rule throws.
+// Up to Laravel 12.73 and 13.43, `multiple_of` writes out every digit an exponent stands for: `1e50000000` takes over 2
+// seconds and 100 MB, and `1e80000000` exhausts a 128 MB limit, a fatal that no `catch` turns into a `422`. The rule
+// reads the digits and the exponent, so each row costs milliseconds and a few bytes, and the answer is the exact one:
+// `10^n` is a multiple of 2, and of `0.25` once `n` is 2, whatever `n` is, and never of 3 or 7. A text whose exponent
+// PHP cannot hold is judged like any other (it passes by 2), where those versions of Laravel's rule throw. From 12.74
+// and 13.44 Laravel refuses an exponent outside [-1000, 1000] instead, which a test further down pins.
 it('judges a text number with a huge exponent exactly, in milliseconds', function (string $value, string $divisor, bool $passes): void {
     [$validator, $seconds, $growth] = judgeMeasured($value, $divisor);
 
@@ -274,13 +277,15 @@ it('answers as multiple_of does for a divisor of more than 17 digits', function 
     'a multiple of a decimal' => ['0.3703703670370370367', '0.1234567890123456789', true],
 ]);
 
-// `is_numeric()` accepts a form feed around a number and brick/math does not, so Laravel's rule throws on the text. It
-// is refused, as it always was: a text the reader cannot take is no number, whatever `numeric` says of it.
+// `is_numeric()` accepts a form feed around a number and brick/math does not, so up to Laravel 13.43 `numeric` takes the
+// text and Laravel's rule throws on it. From 13.44 `numeric` refuses it too, so both rules do. The text is refused on
+// every version, as it always was (a text the reader cannot take is no number), beside whatever `numeric` says of it.
 it('refuses a text that PHP takes for a number and brick/math cannot read', function (string $value): void {
     $validator = validatorForMultipleOf($value, ['numeric'], new MultipleOf('2'));
+    $numeric = Validator::make(['field' => $value], ['field' => 'numeric'])->errors()->get('field');
 
     expect($validator->fails())->toBeTrue()
-        ->and($validator->errors()->get('field'))->toBe(['The field field must be a multiple of 2.']);
+        ->and($validator->errors()->get('field'))->toBe([...$numeric, 'The field field must be a multiple of 2.']);
 })->with([
     'a form feed before the digits' => "\f4",
     'a form feed after the digits' => "4\f",
@@ -355,6 +360,39 @@ it('departs from multiple_of on a float whose shortest text has more than 14 dig
         ->and($reference->passes())->toBeTrue();
 });
 
+// From Laravel 12.74 and 13.44, `multiple_of` refuses a text whose exponent is outside [-1000, 1000], whatever its value
+// (`0e1001` is zero), where the contract says `1e1001` is a multiple of 2 and `0` is a multiple of anything. The rule
+// judges it, on every version, so this is a place it departs from `multiple_of`, and which side of the line a Laravel
+// is on is a matter of its version.
+it('departs from multiple_of on an exponent past Laravel\'s range, from Laravel 12.74 and 13.44', function (string $value, string $divisor): void {
+    $version = app()->version();
+    $ranged = version_compare($version, '13.44.0', '>=')
+        || (version_compare($version, '12.74.0', '>=') && version_compare($version, '13.0.0', '<'));
+
+    $ours = validatorForMultipleOf($value, ['numeric'], new MultipleOf($divisor));
+    $reference = validatorForMultipleOf($value, ['numeric'], 'multiple_of:'.$divisor);
+
+    expect($ours->passes())->toBeTrue()
+        ->and($reference->passes())->toBe(! $ranged);
+})->with([
+    'a multiple of 2' => ['1e1001', '2'],
+    'zero' => ['0e1001', '7'],
+    'a value equal to its divisor' => ['1e-1001', '1e-1001'],
+]);
+
+// A vertical tab around the digits is a number to `is_numeric()` and to the `integer` rule, and `trim()` strips it, so
+// the rule judges the number Laravel's trim reads. From Laravel 13.44 `numeric` refuses the text, and `multiple_of`
+// with it: whether the text is a number is the type rule's call, and the rule leaves it there.
+it('judges a text with a vertical tab around the digits by the number it trims to', function (string $value, bool $passes): void {
+    foreach ([[], ['integer']] as $typeRules) {
+        expect(validatorForMultipleOf($value, $typeRules, new MultipleOf('2'))->passes())->toBe($passes);
+    }
+})->with([
+    'a vertical tab before a multiple' => ["\v4", true],
+    'a vertical tab after a multiple' => ["4\v", true],
+    'a vertical tab before what is not a multiple' => ["\v3", false],
+]);
+
 // Past the exponent the rule can read (a quadrillion), two exponents that differ look equal, and "equal" would pass a
 // value that is not a multiple. Only a divisor someone wrote by hand reaches it (a float's text has a small exponent),
 // but `MultipleOf` is public, and such a divisor was always refused (Laravel's rule throws on it): never a wrong pass.
@@ -398,11 +436,14 @@ it('judges a value past the clamp by a divisor under the bound', function (strin
 // leading and trailing zeros, points, exponents, whitespace) and on the texts that are almost numbers, by divisors of
 // every shape. One loop: a dataset of 12,000 rows would cost more in bookkeeping than the checks do. It collects the
 // pairs that differ, so a failure names them. It skips the pairs where Laravel throws (the texts whose exponent PHP
-// cannot hold), which the first test judges.
+// cannot hold), which the first test judges. The reference runs with Laravel's exponent range lifted: from 12.74 and
+// 13.44 `multiple_of` refuses an exponent outside [-1000, 1000], which the rule judges on purpose (the test above the
+// loop pins that), so lifting it keeps the loop comparing the arithmetic on every version. The boundary values below
+// sit on both sides of that range.
 it('answers as multiple_of does on a seeded set of numbers', function (): void {
     mt_srand(214);
 
-    $values = ['', '1e', '.', '5.', '.5', '1.e3', "\f4", "4\f", "7\n", ' 7 ', '0x1A', '1_000', '--4', '+-4', '0e999999', '20e-1', '200e-2', '4e00001',
+    $values = ['', '1e', '.', '5.', '.5', '1.e3', "\f4", "4\f", "7\n", ' 7 ', '0x1A', '1_000', '--4', '+-4', '0e999999', '1e1000', '1e1001', '1e-1001', '0e1001', '20e-1', '200e-2', '4e00001',
         '1e400', '-0', '+0.0', '00012', '1E3', '1e+3', 'abc', 4, 4.5, -6, 0, 0.0, 1.2, 1e308, PHP_INT_MAX, true, false, null, []];
 
     for ($i = 0; $i < 1000; $i++) {
@@ -426,6 +467,7 @@ it('answers as multiple_of does on a seeded set of numbers', function (): void {
 
             try {
                 $reference = validatorForMultipleOf($value, ['numeric'], 'multiple_of:'.$divisor);
+                $reference->ensureExponentWithinAllowedRangeUsing(fn (): bool => true);
                 $same = $ours->errors()->toArray() === $reference->errors()->toArray() && $ours->failed() === $reference->failed();
             } catch (Throwable) {
                 continue;

@@ -27,8 +27,11 @@ tags: [decisions, code-generation, compatibility]
 > - The time grows with the length of the text and never with its exponent, on every version of brick/math the package
 >   supports and with or without the `gmp` and `bcmath` extensions.
 > - Every other value gets `multiple_of`'s answer, message and `failed()` entry, which a seeded test against Laravel's
->   own rule holds, except a float of more than 14 significant digits: it is judged as the double PHP reads, by its
->   shortest exact text. What is a number, and how a text is trimmed and read, stays Laravel's and brick/math's.
+>   own rule holds, except a float of more than 14 significant digits (it is judged as the double PHP reads, by its
+>   shortest exact text); from Laravel 12.74 and 13.44, an exponent outside `[-1000, 1000]`, which `multiple_of` now
+>   refuses and this rule judges; and from 13.44, a text with a vertical tab around the digits, which `numeric` and
+>   `multiple_of` now refuse and this rule judges as the number Laravel's trim reads. What is a number stays PHP's
+>   `is_numeric()`, and how a text is trimmed and read stays Laravel's and brick/math's.
 > - The only value refused whatever the divisor is a float PHP reads as `INF` or `NAN`, as before. This replaces
 >   [ADR 0020](./0020-check-multipleof-through-the-package.md), whose decisions about the class stand and are restated.
 > - Turned down: Laravel's exponent range, judging exactly only past a threshold, a cap on the digits, brick/math's
@@ -67,7 +70,9 @@ to 0.12.1 even a plain 10,000-digit integer takes seconds there, because `BigInt
 `bcmath`, each of these takes milliseconds.
 
 Laravel's own way with a huge exponent is a range. Its size rules (`min`, `max`, `between`, `gt`, `lt`, `size`) refuse
-an exponent outside `[-1000, 1000]` and answer `false`. `multiple_of` does not use it.
+an exponent outside `[-1000, 1000]` and answer `false`. `multiple_of` did not use it until Laravel 12.74 and 13.44
+([laravel/framework#62589](https://github.com/laravel/framework/pull/62589)), which refuses such a text whatever its
+value, so the costs below are those of Laravel up to 12.73 and 13.43.
 
 [ADR 0006](./0006-hold-rules-to-the-contract.md) asks that a rule stricter than the contract carry a finding. A text
 with a huge exponent is a number the contract accepts and PHP can hold as text. Refusing it would be a rule stricter
@@ -103,13 +108,16 @@ compare, and stays a multiple of any divisor but zero.
 threshold would leave the long decimal, which has no exponent, slow on the pure-PHP calculator, and it would give the
 rule two ways to answer. "It decides from the digits" is one sentence a reader can check against the code.
 
-**What still comes from Laravel.** What is a number is what `numeric` says without `strict` (PHP's `is_numeric()`), so a
-boolean, a list, `"abc"` and `"0x1A"` fail exactly where they failed. The text is trimmed as Laravel trims it, and read
-with brick/math's own grammar (the same language from 0.11 to 1.0), so a text brick/math refuses, such as a form feed
-before a digit, fails here too. A failure is added with `addFailure()` under `MultipleOf`. A seeded test compares the
-rule with Laravel's `multiple_of` on generated values (signs, leading and trailing zeros, points, fractions, `e` and `E`
-exponents, whitespace and a list of special texts) beside `numeric`, on errors and on `failed()`, and holds it to the
-same answer on every pair where Laravel answers. The pairs where Laravel throws are judged by their own rows.
+**What still comes from Laravel.** What is a number is what `is_numeric()` says, which `numeric` without `strict`
+checked up to Laravel 13.43 (from 13.44 `numeric` also refuses a vertical tab or a form feed, and reports it beside this
+rule), so a boolean, a list, `"abc"` and `"0x1A"` fail exactly where they failed. The text is trimmed as Laravel trims
+it, and read with brick/math's own grammar (the same language from 0.11 to 1.0), so a text brick/math refuses, such as a
+form feed before a digit, fails here too. A failure is added with `addFailure()` under `MultipleOf`. A seeded test
+compares the rule with Laravel's `multiple_of` on generated values (signs, leading and trailing zeros, points,
+fractions, `e` and `E` exponents, whitespace and a list of special texts) beside `numeric`, on errors and on `failed()`,
+and holds it to the same answer on every pair where Laravel answers. Its reference runs with Laravel's exponent range
+lifted, because from 12.74 and 13.44 that range is the one thing `multiple_of` adds, and a test of its own pins it. The
+pairs where Laravel throws are judged by their own rows.
 
 **A text whose exponent PHP cannot hold is judged, no longer refused.** `1e99999999999999999999` is a multiple of 2,
 since `10^n` is one for every `n` of 1 or more, so it passes. Divided by 3, it fails. The text bound ADR 0020 stated is
@@ -179,12 +187,20 @@ keyed `multiple_of` or `<field>.multiple_of`, and the `failed()` entry are what 
 
 - **A text with a huge exponent, or many digits, gets an answer in milliseconds.** `1e99999999999999999999` on a field
   with `multipleOf: 2` is a `200` where it was a `500`, and by 3 a `422`. The CHANGELOG lists it under `Fixed`: every
-  value Laravel answered gets the same answer, message and `failed()` entry, and a request that took seconds or answered
-  `500` gets a quick answer.
+  value Laravel answered gets the same answer, message and `failed()` entry, except the float below, an exponent outside
+  `[-1000, 1000]` from Laravel 12.74 and 13.44, and a text with a vertical tab around the digits from 13.44. A request
+  that took seconds or answered `500` up to Laravel 12.73 and 13.43 gets a quick answer.
 - **This departs from `multiple_of` on a float whose shortest text has more than 14 digits.** Laravel's rule rounds it
   with `precision` and answers by the rounded text, so the two differ on `0.30000000000000004` by `0.01`, and an app
   with another `precision` got another answer. The seeded test leaves such floats out and a row of its own pins the
-  difference, so the claim "answers as `multiple_of` does" holds for every other value.
+  difference, so the claim "answers as `multiple_of` does" holds for every other value but the two that Laravel 12.74
+  and 13.44 brought, in the next bullet.
+- **From Laravel 12.74 and 13.44 this departs from `multiple_of` on an exponent outside `[-1000, 1000]`, and from 13.44
+  on a text with a vertical tab around the digits.** `1e1001` by 2 passes here and `multiple_of` refuses it, as it does
+  `0e1001`, whatever the value: the contract accepts both, so this rule keeps judging them. `\v4` by 2 passes here
+  (Laravel's trim reads 4), while `numeric` beside it reports the text from 13.44, and an `integer` beside it takes it
+  on every version. A test names the versions on each side, and the seeded test compares with Laravel's arithmetic with
+  the range lifted.
 - **The arithmetic is the package's.** A seeded test against Laravel's `multiple_of` pins it, and a change to how the
   rule reads a number has to keep that test green. A request generated before keeps `multiple_of` until the next
   `spec:build`.
