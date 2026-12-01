@@ -15,16 +15,18 @@ use Illuminate\Validation\Validator;
  * "A multiple of the divisor, judged from the number's digits, and a number PHP cannot hold is refused."
  *
  * A generated request puts it on every field with `multipleOf`, in a body and in the query. It answers as Laravel's
- * `multiple_of` does, but `multiple_of` writes out every digit an exponent stands for: `1e50000000` takes over 2
- * seconds, `1e80000000` exhausts a 128 MB memory limit (a fatal error, which answers `500`), and an exponent brick/math
- * cannot read throws. Without the `gmp` and `bcmath` extensions it also divides a long decimal by repeated subtraction,
- * which takes seconds for an 8 KB one. This rule reads the digits and the exponent and does the arithmetic in PHP
- * integers, so its time grows with the length of the text and never with the size of the exponent, whatever version of
- * brick/math or calculator the app has.
+ * `multiple_of` does, but up to Laravel 12.73 and 13.43 `multiple_of` writes out every digit an exponent stands for:
+ * `1e50000000` takes over 2 seconds, `1e80000000` exhausts a 128 MB memory limit (a fatal error, which answers `500`),
+ * and an exponent brick/math cannot read throws. From 12.74 and 13.44 it refuses any exponent outside `[-1000, 1000]`
+ * instead, a number the contract accepts (`1e1001` is a multiple of 2), and this rule judges it. Without the `gmp` and
+ * `bcmath` extensions it also divides a long decimal by repeated subtraction, which takes seconds for an 8 KB one. This
+ * rule reads the digits and the exponent and does the arithmetic in PHP integers, so its time grows with the length of
+ * the text and never with the size of the exponent, whatever version of brick/math or calculator the app has.
  *
- * **What still comes from Laravel.** What is a number is what `numeric` says (PHP's `is_numeric()`), the text is
- * trimmed as Laravel trims it and read with brick/math's own grammar, and a failure is added with `addFailure()` as
- * `MultipleOf`, so the message, the `:value` and `:attribute` names, a project's
+ * **What still comes from Laravel.** What is a number is what PHP's `is_numeric()` says, which is Laravel's `numeric`
+ * up to 13.43; from 13.44 `numeric` also refuses a vertical tab or a form feed, and reports it beside this rule. The
+ * text is trimmed as Laravel trims it and read with brick/math's own grammar, and a failure is added with
+ * `addFailure()` as `MultipleOf`, so the message, the `:value` and `:attribute` names, a project's
  * `validation.custom.<field>.multiple_of` line, a `messages()` entry keyed `multiple_of` and the `failed()` entry are
  * what `multiple_of` gives. A `$fail(...)` would report under this class's name and lose all of them.
  *
@@ -88,8 +90,11 @@ final class MultipleOf implements ValidationRule, ValidatorAwareRule
             return;
         }
 
-        // Why: `is_numeric()` is what Laravel's `numeric` does without `strict`. `validateNumeric()` itself types its
-        // parameters differently from one Laravel to the next, and static analysis cannot satisfy them all.
+        // Why: whether a text is a number is the type rule's call beside this one, so this rule asks `is_numeric()`
+        // (what `numeric` does without `strict` up to 13.43) and judges the number a vertical tab trims to, where
+        // `numeric` refuses it from 13.44. Asking `validateNumeric()` would also follow 13.44, but it types its
+        // parameters differently from one Laravel to the next (`array{0: 'strict'}` on 12), which PHPStan cannot
+        // satisfy on every version.
         $passes = is_numeric($value)
             && is_numeric($this->divisor)
             && self::isMultiple(is_string($value) ? trim($value) : self::textOf($value), trim($this->divisor));
