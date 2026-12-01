@@ -72,7 +72,8 @@ to 0.12.1 even a plain 10,000-digit integer takes seconds there, because `BigInt
 Laravel's own way with a huge exponent is a range. Its size rules (`min`, `max`, `between`, `gt`, `lt`, `size`) refuse
 an exponent outside `[-1000, 1000]` and answer `false`. `multiple_of` did not use it until Laravel 12.74 and 13.44
 ([laravel/framework#62589](https://github.com/laravel/framework/pull/62589)), which refuses such a text whatever its
-value, so the costs below are those of Laravel up to 12.73 and 13.43.
+value, so the exponent costs in the table above are those of Laravel up to 12.73 and 13.43. The long decimal's cost
+holds on every version.
 
 [ADR 0006](./0006-hold-rules-to-the-contract.md) asks that a rule stricter than the contract carry a finding. A text
 with a huge exponent is a number the contract accepts and PHP can hold as text. Refusing it would be a rule stricter
@@ -84,7 +85,8 @@ than the contract on a value the package can judge: a gap in the contract, not o
 `m·10^e` and the divisor as `q·10^f`, where `m` and `q` are digit strings with no leading or trailing zero. Then:
 
 1. A value of zero is a multiple of every divisor but zero, and nothing is a multiple of zero. These are Laravel's own
-   answers.
+   answers, except for a zero written with an exponent outside `[-1000, 1000]` (`0e1001`, `0e999999`), which
+   `multiple_of` refuses from Laravel 12.74 and 13.44 and this rule passes.
 2. If `e` is less than `f`, the value is not a multiple: `m` ends in a digit that is not zero, so `m·10^(e-f)/q` cannot
    be a whole number.
 3. Otherwise it is a multiple when `m`, followed by zeros, is divisible by `q`. The zeros are `e - f` of them, but never
