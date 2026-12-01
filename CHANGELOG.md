@@ -631,14 +631,19 @@ tags: [versions, conventions, planning]
   [ADR 0021](./docs/project/decisions/0021-judge-multipleof-from-the-digits.md), and this ships
   [#198](https://github.com/Gcob/lara-spec-first/issues/198).
 - **A number written as text, on a field with `multipleOf`, is judged exactly and in milliseconds, where a huge exponent
-  or a long decimal took seconds or answered `500`.** Laravel's `multiple_of` writes out every digit an exponent stands
-  for: under a 128 MB memory limit, `?amount=1e50000000` took over 2 seconds, `1e80000000` exhausted memory, a fatal
-  error that answered `500`, and an exponent too large for brick/math answered `500` too. Without the GMP and BCMath
-  extensions, an 8 KB decimal took several seconds. `MultipleOf` now decides from the number's digits and exponent, with
-  PHP integers, in time that grows with the length of the text and never with its exponent, and answers every other
-  value as `multiple_of` does, except a JSON float of more than 14 significant digits, which it judges as the double PHP
-  reads (`0.30000000000000004` is no multiple of `0.01`, where `multiple_of` rounds it to `0.3` and passes it, by the
-  server's `precision` setting). So `1e99999999999999999999` is a multiple of 2, and passes. The reasoning is in
+  or a long decimal took seconds or answered `500`.** Up to Laravel 12.73 and 13.43, Laravel's `multiple_of` writes out
+  every digit an exponent stands for: under a 128 MB memory limit, `?amount=1e50000000` took over 2 seconds,
+  `1e80000000` exhausted memory, a fatal error that answered `500`, and an exponent too large for brick/math answered
+  `500` too. From 12.74 and 13.44 it refuses any text whose exponent is outside `[-1000, 1000]` instead, whatever its
+  value, though the contract accepts it. Without the GMP and BCMath extensions, an 8 KB decimal took several seconds.
+  `MultipleOf` now decides from the number's digits and exponent, with PHP integers, in time that grows with the length
+  of the text and never with its exponent, and answers every other value as `multiple_of` does, except a JSON float of
+  more than 14 significant digits, which it judges as the double PHP reads (`0.30000000000000004` is no multiple of
+  `0.01`, where `multiple_of` rounds it to `0.3` and passes it, by the server's `precision` setting); from Laravel 12.74
+  and 13.44, a text whose exponent is outside `[-1000, 1000]`, which `multiple_of` refuses whatever its value; and from
+  13.44, a text with a vertical tab around the digits, which `numeric` and `multiple_of` refuse, where `MultipleOf`
+  judges the number Laravel's trim reads (`\v4` is a multiple of 2) and leaves the refusal to the type rule beside it.
+  So `1e99999999999999999999` and `1e1001` are multiples of 2, and pass, on every Laravel. The reasoning is in
   [ADR 0021](./docs/project/decisions/0021-judge-multipleof-from-the-digits.md), and this ships
   [#214](https://github.com/Gcob/lara-spec-first/issues/214).
 
