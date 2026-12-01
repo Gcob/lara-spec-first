@@ -25,6 +25,8 @@ tags: [versions, conventions, planning]
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-30
+
 ### Added
 
 - **`query.deep_object_arrays` says how a client writes an array inside a `deepObject` query parameter.** OpenAPI leaves
@@ -1172,6 +1174,7 @@ this file is for, which is not having to work out where to look.
 own is not a reason to do it: ten releases a year at twenty lines each is two hundred lines a year, and anyone who wants
 one version on its own already has its [GitHub release page](https://github.com/Gcob/lara-spec-first/releases).
 
-[unreleased]: https://github.com/Gcob/lara-spec-first/compare/v0.2.0...HEAD
+[unreleased]: https://github.com/Gcob/lara-spec-first/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Gcob/lara-spec-first/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Gcob/lara-spec-first/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Gcob/lara-spec-first/releases/tag/v0.1.0
