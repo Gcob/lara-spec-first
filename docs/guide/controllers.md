@@ -104,8 +104,10 @@ the status all the same, and `201` needs no `response()->json($dto, 201)`.
   none matches, Laravel's own answer stands: with several statuses, a bare DTO whose class only a list status carries
   matches none of them, and answers Laravel's `200`.
 - **Everything else goes to Laravel untouched.** A `Response` of any kind (`response()->json($x, 202)`, `noContent()`, a
-  redirect), a `Responsable`, a PSR-7 response, a `Model` and a DTO of another operation keep their own status. That is
-  how a child sends the status it picked, and why a recently created `Model` still answers `201`.
+  redirect), a `Responsable` and a PSR-7 response keep their own status. That is how a child sends the status it picked.
+  A `Model` and a DTO of another operation keep theirs too, but only where `routeAction` returns `mixed`, that is where
+  no success status has a DTO, which is why a recently created `Model` still answers `201` there. Under a DTO return
+  type PHP throws a `TypeError` as the child returns one, before `callAction()` runs.
 - **A `2XX` range or a lone `default` sends `200`,** the one number the parent can choose for them.
 - **`SuccessStatus` is not public API, and its name is frozen,** because a generated file names it. A child that defines
   its own `callAction()` replaces all of this.

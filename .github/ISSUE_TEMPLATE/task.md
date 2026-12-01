@@ -47,10 +47,6 @@ Settled decisions only, each with its reason. A boundary is one too: what this c
 do, and the card that does it. A question still open does not go here, it keeps the card out
 of Todo. Delete this section when the card settled nothing.
 
-Every card, whatever it touches, says what stops working: whether every contract that builds
-today still builds, and whether code written against today's generated files, the docs' own
-examples included, still loads.
-
 Boundaries worth writing down when the card touches them:
 - Request channels: which of JSON, form-encoded, multipart and query string the card covers,
   and what PHP and Laravel do to each before a rule sees the input (renamed keys, empty body).
@@ -105,7 +101,13 @@ Scenario:
 
 ## Done when
 
-<!-- Only what this card adds on top of the three places and `composer check`. -->
+<!--
+Only what this card adds on top of the three places and `composer check`.
+
+Every card, whatever it touches, says what stops working: whether every contract that builds
+today still builds, and whether code written against today's generated files, the docs' own
+examples included, still loads. When nothing does, a box says so.
+-->
 
 - [ ]
 

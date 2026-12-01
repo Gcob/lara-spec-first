@@ -18,7 +18,8 @@ tags: [code-generation, openapi, decisions, scope, laravel]
 >
 > - **The DTO is built, the factory is not.** `spec:build` writes one response DTO per documented response shape, in the
 >   `Data` sub-namespace. No factory is generated yet, and the factory half of this page is the design that
->   [#40](https://github.com/Gcob/lara-spec-first/issues/40) will follow.
+>   [#40](https://github.com/Gcob/lara-spec-first/issues/40) and
+>   [#163](https://github.com/Gcob/lara-spec-first/issues/163) will follow.
 > - **What it reads already existed.** A response's schema reaches the contract
 >   [normalized and version-free](../openapi-support.md#the-normal-form-a-schema-takes), per status code and per media
 >   type, so nothing here has to open a specification or know which OpenAPI version wrote it.

@@ -485,10 +485,11 @@ typed `routeAction` with the operation's response DTO, and PHP refuses an overri
 custom controller fails to load until it declares its parent's type. The card had `spec:build` name a child declaring
 `mixed` or nothing under a typed parent. `: array`, which [`controllers.md`](../guide/controllers.md) used to recommend,
 went unnamed, and a test asserted that silence. Review caught it before the merge. The warning now names every return
-type PHP refuses that it can judge without loading a class, measured against PHP on 11 parents and 31 children, and that
-closed [#199](https://github.com/Gcob/lara-spec-first/issues/199) as well: a child with no return type under `mixed`,
-silent since the warning shipped. A card that changes a type users implement lists what the docs told them to write, and
-tests its check against the language rather than against its own list.
+type PHP refuses that it can judge without loading a class, measured against PHP 8.5 under four parents (`UserDto`,
+`?UserDto`, `array` and `mixed`) and pinned by a unit test of 24 cases, and that closed
+[#199](https://github.com/Gcob/lara-spec-first/issues/199) as well: a child with no return type under `mixed`, silent
+since the warning shipped. A card that changes a type users implement lists what the docs told them to write, and tests
+its check against the language rather than against its own list.
 
 **A promise about what passes at run time holds only for what the return type lets through.**
 [#165](https://github.com/Gcob/lara-spec-first/issues/165)'s card said any Symfony response a child returns passes to
@@ -500,16 +501,16 @@ against their tests before 0.3.0: it holds inside `callAction()`, but a `Model` 
 `mixed`, and every test of it used an operation with no DTO. A sentence that promises a behavior is tested on the shape
 it names.
 
-**A lot closes when its cards on the closing release's milestone are merged, and a card with no milestone, or a later
-one, keeps its `Lot` without holding it.** Lot 2 was cut as "Response DTOs and their factories". It split
-[#40](https://github.com/Gcob/lara-spec-first/issues/40) when it opened, as this file said it would: finding an override
-and wiring it into generated code went to [#163](https://github.com/Gcob/lara-spec-first/issues/163), and #40 kept the
-factory emitter, with its design written on the card. 0.3.0 was then planned without #40, which carries no milestone and
-so is planned for nothing yet ([no milestone means not planned](#no-milestone-means-not-planned)); it has left the lot,
-and Lot 2 closes on the response DTOs, the doctor's response findings and the typed `routeAction`. Two cards filed out
-of the lot's work carried 0.3.0 and held the lot until they merged
-([#178](https://github.com/Gcob/lara-spec-first/issues/178),
-[#199](https://github.com/Gcob/lara-spec-first/issues/199)). Four others, edge cases not planned for 0.3.0
+**A lot closes when its cards on the closing release's milestone are merged. A follow-up with no milestone, or a later
+one, keeps its `Lot` without holding the lot open, and a card moved out of the lot leaves it.** Lot 2 was cut as
+"Response DTOs and their factories". It split [#40](https://github.com/Gcob/lara-spec-first/issues/40) when it opened,
+as this file said it would: finding an override and wiring it into generated code went to
+[#163](https://github.com/Gcob/lara-spec-first/issues/163), and #40 kept the factory emitter, with its design written on
+the card. 0.3.0 was then planned without #40, so it was moved out of Lot 2: its `Lot` is cleared, and it gets one again
+when it is planned ([no milestone means not planned](#no-milestone-means-not-planned)). #163 is in the same state. Lot 2
+closes on the response DTOs, the doctor's response findings and the typed `routeAction`. Two cards filed out of the
+lot's work carried 0.3.0 and held the lot until they merged ([#178](https://github.com/Gcob/lara-spec-first/issues/178),
+[#199](https://github.com/Gcob/lara-spec-first/issues/199)). Four follow-ups, edge cases not planned for 0.3.0
 ([#177](https://github.com/Gcob/lara-spec-first/issues/177), #182, #184, #191), keep `Lot 2` as a trace of where they
 came from, and the lot closes without them. [The release's first step](./releasing.md#before-the-tag) says the same.
 When #40 ships is decided with the other open cards when the next minor is planned; until then the factory half of
@@ -549,14 +550,16 @@ on [#35](https://github.com/Gcob/lara-spec-first/issues/35), [#90](https://githu
 to say how to reproduce it, or that it has no reproduction yet, since
 [#108](https://github.com/Gcob/lara-spec-first/issues/108) was filed on a review's reasoning and the bug was not there.
 
-**Lot 2's cards changed `Decisions` again.** It now asks every card, whatever it touches, what stops working: whether
-each contract that builds today still builds, and whether code written against today's generated files still loads, the
-docs' own examples included, since [#39](https://github.com/Gcob/lara-spec-first/issues/39) stopped builds that passed
-for a type nothing read yet, and [#165](https://github.com/Gcob/lara-spec-first/issues/165) broke the `: array` children
-`controllers.md` had recommended. And it adds two boundaries for the cards that touch them: a generated value Laravel
-encodes names the paths Laravel takes with it and the method each one calls, since #39's response DTO went out through
-`toArray()` rather than the `jsonSerialize()` it wrote; and a generated return type says what else a child may return in
-its place, Laravel's own answers included, since #165's first return type would have refused `noContent()`.
+**Lot 2's cards changed two sections again.** `Done when` now asks every card, whatever it touches, what stops working:
+whether each contract that builds today still builds, and whether code written against today's generated files still
+loads, the docs' own examples included, since [#39](https://github.com/Gcob/lara-spec-first/issues/39) stopped builds
+that passed for a type nothing read yet, and [#165](https://github.com/Gcob/lara-spec-first/issues/165) broke the
+`: array` children `controllers.md` had recommended. It sits in `Done when`, which no card drops, and not in
+`Decisions`, which a card that settled nothing deletes. And `Decisions` adds two boundaries for the cards that touch
+them: a generated value Laravel encodes names the paths Laravel takes with it and the method each one calls, since #39's
+response DTO went out through `toArray()` rather than the `jsonSerialize()` it wrote; and a generated return type says
+what else a child may return in its place, Laravel's own answers included, since #165's first return type would have
+refused `noContent()`.
 
 **A card carries only the delta.** Repeating the general definition of done on thirty cards is how it stops being read.
 `Ready when` replaces a ceremonial definition of ready: it holds card numbers, and it is deleted outright rather than
@@ -676,7 +679,9 @@ does the work that causes it.
 - **`Todo`:** the lot has been [opened](#cards-are-cut-when-the-lot-opens-not-before). It was questioned again,
   `Assumptions` and `Discovery` are empty, and its cards are cut. Whoever opened the lot moves it.
 - **`In Progress`:** one of its cards has started. Whoever starts that first card moves it.
-- **`Done`:** the box in its `Done when` is ticked. Whoever writes the lesson, or says there is none, moves it.
+- **`Done`:** the box in its `Done when` is ticked. Whoever writes the lesson, or says there is none, moves it. A lot
+  closes when every one of its cards that carries the release's milestone is merged, as
+  [`releasing.md`](./releasing.md#before-the-tag) says.
 
 **An assumption and a discovery are told apart by what settles them.** An assumption is checked by reading the code or
 the docs. A discovery needs research or a trial. When the lot opens, each assumption becomes a decision, a link under
