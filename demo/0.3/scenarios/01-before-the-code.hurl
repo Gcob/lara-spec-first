@@ -83,3 +83,14 @@ Accept: application/json
 HTTP 501
 [Asserts]
 body contains "listRsvps"
+
+# A JSON merge patch is read as a body too, so a good one reaches the controller.
+PATCH {{host}}/events/1
+Accept: application/json
+Content-Type: application/merge-patch+json
+{
+  "title": "Montreal PHP evening"
+}
+HTTP 501
+[Asserts]
+body contains "changeEvent"

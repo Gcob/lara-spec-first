@@ -53,14 +53,17 @@ It checks how the demo installs a branch, not which files `.gitattributes` marks
 
 `demo/<minor>/` is a complete demo pinned to one minor release:
 
-| File or folder    | What it holds                                                                 |
-| ----------------- | ----------------------------------------------------------------------------- |
-| `openapi.yaml`    | The contract, copied to the app's `openapi.yaml`.                             |
-| `app/`            | The controllers and models a developer writes. Copied over the scaffolds.     |
-| `database/`       | The migrations. Copied in, then `php artisan migrate`.                        |
-| `scenarios/`      | The Hurl files, run in name order. Only `01-before-the-code.hurl` runs first. |
-| `laravel-version` | The Laravel skeleton the folder was written for, one Composer constraint.     |
-| `doctor-exit`     | The exit code `spec:doctor` gives this contract on this minor, one line.      |
+| File or folder    | What it holds                                                             |
+| ----------------- | ------------------------------------------------------------------------- |
+| `openapi.yaml`    | The contract, copied to the app's `openapi.yaml`.                         |
+| `app/`            | The controllers and models a developer writes. Copied over the scaffolds. |
+| `database/`       | The migrations. Copied in, then `php artisan migrate`.                    |
+| `scenarios/`      | The Hurl files, run in name order. `scenarios/edges/` runs after them.    |
+| `laravel-version` | The Laravel skeleton the folder was written for, one Composer constraint. |
+| `doctor-exit`     | The exit code `spec:doctor` gives this contract on this minor, one line.  |
+
+Only `01-before-the-code.hurl` runs first. `scenarios/edges/` runs after the main scenarios and holds the edge cases,
+one Hurl file each, so the main scenarios stay a readable tour.
 
 A new minor's folder starts as a copy of the previous one, then gets that minor's features and its corrections. A
 released minor's folder is frozen, like an entry in a journal: it keeps describing the package as it was, and it still
@@ -88,6 +91,7 @@ not a Composer dependency, so `run.sh` checks that it is installed and CI instal
 
 - [`0.2/`](./0.2): the first demo. Six operations: events with a filtered list and a cover upload, and RSVPs with a full
   event refused. Validated before any code exists.
-- [`0.3/`](./0.3): the second demo. The same six operations, with every controller returning its response DTO, so an
-  answer has the contract's shape and the parent sends the contract's status. A request `date-time` arrives in the app's
-  timezone, a whole float is a valid integer, and the list filters with a `deepObject` query parameter, `filter[city]`.
+- [`0.3/`](./0.3): the second demo. The same six operations as the 0.2 demo, plus `changeEvent`, a merge patch shown in
+  an edge scenario, with every controller returning its response DTO, so an answer has the contract's shape and the
+  parent sends the contract's status. A request `date-time` arrives in the app's timezone, a whole float is a valid
+  integer, and the list filters with a `deepObject` query parameter, `filter[city]`.

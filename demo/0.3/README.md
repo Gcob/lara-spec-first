@@ -12,16 +12,16 @@ demo/run.sh 0.3            # after
 
 ## What 0.3 shows
 
-The same six operations as [the 0.2 demo](../0.2), each with its `x-controller`. [`openapi.yaml`](./openapi.yaml) is the
-contract, copied to the app as it is, with one change: `listEvents` takes a `filter` parameter. The scenarios are in
-[`scenarios/`](./scenarios), and every request sends `Accept: application/json`, since a failed validation answers a
-redirect without it
+The same six operations as [the 0.2 demo](../0.2), plus `changeEvent`, each with its `x-controller`.
+[`openapi.yaml`](./openapi.yaml) is the contract, copied to the app as it is, with two changes: `listEvents` takes a
+`filter` parameter, and `changeEvent` is new. The scenarios are in [`scenarios/`](./scenarios), and every request sends
+`Accept: application/json`, since a failed validation answers a redirect without it
 ([why](https://github.com/Gcob/lara-spec-first/blob/v0.3.0/docs/guide/code-generation/request-validation.md#what-a-client-gets-when-a-request-is-refused)).
 
 What is new is in the controllers: each one returns the response DTO of its operation, and nothing else.
 
 - **`01-before-the-code.hurl`:** `spec:build` and `spec:make --all --yes` have run, and nobody has written a controller.
-  A good request to each of the six operations reaches the generated controller and gets a `501` that names the
+  A good request to each of the seven operations reaches the generated controller and gets a `501` that names the
   operation. A body without `title` never gets there: it is a `422` on `title`, and a `filter[from]` that is not a date
   is a `422` on `filter.from`. The contract alone already answers, brackets included.
 - **`02-create-an-event.hurl`:** `createEvent` stores an event and `getEvent` reads it back. An answer has exactly the
@@ -47,14 +47,19 @@ What is new is in the controllers: each one returns the response DTO of its oper
   `409` for a full event, and the controller is what enforces it, by throwing it: the contract states the rule, the code
   keeps it, and the message is `The event is full.`. The `201` of a new RSVP is the parent's too, and a listed RSVP has
   its three fields, with no `event_id`.
+- **`edges/merge-patch-nested-object.hurl`:** run after the five above, and not part of the tour. `changeEvent` is a
+  `PATCH` with a JSON merge patch (RFC 7396) body whose `schedule` requires `starts_at` and `capacity`. A body that
+  sends `schedule` with only `capacity` is a `200`: it merges into the stored event, `starts_at` and `title` keep their
+  values, and the answer shows both. A `capacity` of `0` is a `422` on `schedule.capacity`, since a value that is sent is
+  still judged, and a `title` of `null` is a `422` on `title`, since the contract does not allow `null` there.
 
 The code is in [`app/`](./app) and [`database/`](./database): an Eloquent model and a migration per table, and a
 controller per operation that replaces the scaffold `spec:make` wrote.
 
 ## From 0.2 to 0.3
 
-The contract is the same, except for the list's query. What changed is the code a developer writes, because
-`routeAction` now returns what the contract's success status carries
+The contract is the same, except for the list's query and the new `changeEvent`. What changed is the code a developer
+writes, because `routeAction` now returns what the contract's success status carries
 ([the signature is the contract](https://github.com/Gcob/lara-spec-first/blob/v0.3.0/docs/guide/controllers.md#the-signature-is-the-contract)).
 
 - **The return type:** `EventDto`, `RsvpDto` or `CoverDto` for one item, and `array` with `@return list<EventDto>` for a
@@ -101,9 +106,9 @@ The run builds the contract, then runs `spec:doctor` and compares its exit code 
 which holds `0`. On this contract the doctor reports:
 
 - every section clean: document validity, references, support findings, security, drift, installation;
-- the routing outcome, the six routes and their controllers;
+- the routing outcome, the seven routes and their controllers;
 - no `[deferred]` line, since every response now has a DTO: 0.2 reported `15 response declaration(s) found`;
-- the lifecycle section listing the six operations as `beta`, since none declares a `stable` status;
+- the lifecycle section listing the seven operations as `beta`, since none declares a `stable` status;
 - `[not checked]` for the baseline and the drivers, which `0.3.0` does not diagnose yet.
 
 It ends with `Clean. Nothing here is being dropped without a decision behind it.`, and exits `0`. A release that makes

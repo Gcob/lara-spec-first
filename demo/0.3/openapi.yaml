@@ -97,6 +97,50 @@ paths:
                 $ref: '#/components/schemas/Event'
         '404':
           description: No such event.
+    patch:
+      operationId: changeEvent
+      x-controller: App\Http\Controllers\ChangeEventController
+      tags: [Events]
+      summary: Change part of an event, as a JSON merge patch
+      parameters:
+        - name: event
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              required: [title, schedule]
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                schedule:
+                  type: object
+                  required: [starts_at, capacity]
+                  properties:
+                    starts_at:
+                      type: string
+                      format: date-time
+                    capacity:
+                      type: integer
+                      minimum: 1
+      responses:
+        '200':
+          description: The event, changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+        '404':
+          description: No such event.
+        '422':
+          description: The body does not match the contract.
   /events/{event}/cover:
     post:
       operationId: uploadEventCover
