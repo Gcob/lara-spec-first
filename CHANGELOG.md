@@ -32,14 +32,18 @@ tags: [versions, conventions, planning]
 - **`query.deep_object_arrays` says how a client writes an array inside a `deepObject` query parameter.** OpenAPI leaves
   it undefined, so the app declares it in `config/lara-spec-first.php`. `brackets`, the default
   (`?filter[ids][]=1&filter[ids][]=2`, or `filter[ids][0]=1` as PHP's `http_build_query()` writes it), checks the array
-  as a list, with its items, `minItems`, `maxItems` and `uniqueItems`, and refuses a plain string. `comma`
-  (`?filter[ids]=1,2`) has the generated request split the string in `prepareForValidation()` before it validates, then
-  checks the same, judges an empty item (`?filter[ids]=1,,2`) as `null`, as a bracketed empty item is, and still accepts
-  a list written with brackets. Under `brackets`, a required array whose schema accepts `[]` may be left out, and so may
-  one a `dependentRequired` makes required, since an empty list has no bracketed form. Under `brackets` and `comma`, the
-  generated request says in one line of information per array how it is read and which key changes it; nothing is
-  counted, so the doctor's exit code does not move. `any` checks only that the array is there, with a finding, as before
-  the key existed. `spec:build` reads it, so a change takes another build, and `spec:doctor` reads it too, so it reports
+  as a list, with its items, `minItems`, `maxItems` and `uniqueItems`, and refuses a plain string. On a list of objects,
+  `uniqueItems` stays unenforced and the doctor names it, as in a body. `comma` (`?filter[ids]=1,2`) has the generated
+  request split the string in `prepareForValidation()`, with the package's `Gcob\LaraSpecFirst\Validation\CommaLists` (a
+  new class name the generated request imports), before it validates, then checks the same, judges an empty item
+  (`?filter[ids]=1,,2`) as `null`, as a bracketed empty item is, and still accepts a list written with brackets. On
+  Laravel 13.44 and newer, an item that holds a vertical tab (`?filter[ids]=5,999%0B,7`, which Laravel's `TrimStrings`
+  leaves in place beside a comma) answers `422` with "must be a number", in bounds or out, because each item is judged
+  as a number, as an integer read from a query string is. Under `brackets`, a required array whose schema accepts `[]`
+  may be left out, and so may one a `dependentRequired` makes required, since an empty list has no bracketed form. Under
+  `brackets` and `comma`, the generated request says in one line of information per array how it is read and which key
+  changes it; nothing is counted, so the doctor's exit code does not move. `any` checks only that the array is there,
+  with a finding. `spec:build` reads it, so a change takes another build, and `spec:doctor` reads it too, so it reports
   the generated requests as drifted until that build. Any other value stops `spec:build`, `spec:make` and `spec:doctor`
   with a message that names the key. The reasoning is in
   [ADR 0023](./docs/project/decisions/0023-read-an-array-in-a-deep-object-as-the-app-declares.md). This ships
@@ -60,8 +64,9 @@ tags: [versions, conventions, planning]
   (the request is written fully qualified, so the line loads in a child with no `use` for it), and still exits `0`: it
   warns rather than refuses, since a refused build would never generate the request class the child has to match. It
   reads the file and never loads the class, and it judges what is sound without resolving one: the parameter count, and
-  a return type that says `mixed` or nothing under a parent that declares a response DTO (the signature to paste carries
-  the parent's return type, written in full). A renamed request class, a narrowed type or a class that is not the
+  a return type PHP refuses on built-in types or absence alone (`mixed`, `array`, a nullable, a scalar or no return type
+  under a parent that declares a DTO, and no return type under a parent that returns `mixed`). The signature to paste
+  carries the parent's return type, written in full. A renamed request class, a narrowed type or a class that is not the
   parent's is still reported by PHP when the class loads, and by PHPStan before. A child that extends something other
   than its generated parent, or that gets `routeAction` from a trait, is not checked. This closes the second half of the
   `0.2.0` `Known limits` item for [#112](https://github.com/Gcob/lara-spec-first/issues/112).
@@ -115,19 +120,23 @@ tags: [versions, conventions, planning]
   body, a redirect) adds Symfony's `Response`. An operation with no DTO on a success status stays `mixed`. An error
   status is never part of the type: throw it (`abort()` or an exception), and the DTO of an error response is for the
   exception handler. The generated parent also defines `callAction()`, which Laravel calls with what `routeAction`
-  returned, and sends the status the contract declares through the new `Gcob\LaraSpecFirst\Http\SuccessStatus`: a DTO,
-  an array, a scalar or `null` answers `201` where the contract says `201`, with no `response()->json($dto, 201)`, and a
-  `Response`, a `Responsable`, a PSR-7 response or a `Model` passes to Laravel untouched. A child needs no `parent::`
-  call for it. `spec:make` writes the same return type. This is a breaking change: **a custom controller that declares
-  `routeAction(...): mixed` under a typed parent is a class PHP refuses to load, at its first request**, and so is one
-  that returns a type the parent no longer allows. Change each to the type its parent declares. `spec:build` names every
-  such child, and prints the signature to paste (see the `Added` entry on the custom controllers it names): one that
-  declares `mixed` or no return type, including no return type under a parent that returns `mixed`, and one that
-  declares a built-in type its parent does not hold, such as the `: array` an upgrade from `0.2.0` leaves under a DTO,
-  `: TeamDto|array` under `TeamDto`, or `: ?UserDto` under `UserDto`. A class the child names is still left to PHP. A
-  controller that returned a plain DTO for a `201`, or `null` for a `204`, now answers the status the contract declares,
-  where it answered `200`. A controller of an operation whose lone success has a JSON body and no DTO, and that returns
-  `null`, now answers a JSON `null`, where it answered an empty `200`. The reasoning is in
+  returned, and sends the status the contract declares through `Gcob\LaraSpecFirst\Http\SuccessStatus`, which is new: a
+  class name every generated parent names (it is not for your own code: a child that defines its own `callAction()`
+  replaces it): a DTO, an array, a scalar or `null` answers `201` where the contract says `201`, with no
+  `response()->json($dto, 201)`, and any other value passes to Laravel untouched, its status included. Which values a
+  child may return is set by `routeAction`'s type: a `Model`, a `Responsable` or a PSR-7 response only where it is
+  `mixed` (no success status has a DTO), a `JsonResponse` where several success statuses add it, and a `Response` where
+  the contract declares an answer that is not a JSON body. A child needs no `parent::` call for it. `spec:make` writes
+  the same return type. This is a breaking change: **a custom controller that declares `routeAction(...): mixed` under a
+  typed parent is a class PHP refuses to load, at its first request**, and so is one that returns a type the parent no
+  longer allows. Change each to the type its parent declares. `spec:build` names every such child, and prints the
+  signature to paste (see the `Added` entry on the custom controllers it names): one that declares `mixed` or no return
+  type, including no return type under a parent that returns `mixed`, and one that declares a built-in type its parent
+  does not hold, such as the `: array` an upgrade from `0.2.0` leaves under a DTO, `: TeamDto|array` under `TeamDto`, or
+  `: ?UserDto` under `UserDto`. A class the child names is still left to PHP. A controller that returned a plain DTO for
+  a `201`, or `null` for a `204`, now answers the status the contract declares, where it answered `200`. A controller of
+  an operation whose lone success has a JSON body and no DTO, and that returns `null`, now answers a JSON `null`, where
+  it answered an empty `200`. The reasoning is in
   [ADR 0017](./docs/project/decisions/0017-return-the-response-dto-from-routeaction.md), and this ships
   [#165](https://github.com/Gcob/lara-spec-first/issues/165).
 - **An optional JSON body that requires properties now refuses `{}` sent as JSON, and a JSON object that carries none of
@@ -190,18 +199,19 @@ tags: [versions, conventions, planning]
   was sent there is left out of `validated()` (except when a `*` name sits below it, as `a[c][*]` does: `validated()`
   keeps what was sent there then). A body that declares nothing else under `a` now gets `a` empty there (`['a' => []]`)
   where it got nothing, one that declares `a` itself gets nothing, and one that declares another name under `a` gets
-  only that name. When a name is declared below the shared key (`a[c][d]`), the key takes only that name, so
-  `a[c][evil]=1` is still refused (unless a `*`, comma or appended key sits below it, which the file names: it answers
-  `200` then, and with a `*` name `validated()` keeps the key), and a value that is not an array (`a[c]=5`), which used
-  to be refused, passes and is left out. This is a breaking change: drop the key, or declare it. A closed form body that
-  declares a name typed `array` beside a name below it (`ids` beside `ids[]`) now gets a finding in the generated file,
-  which says the key check accepts the level the name is delivered at, and the doctor counts `additionalProperties` as
-  one more gap there, where nothing was said. Nothing is refused or accepted differently for it.
+  only that name, so the contract's `a[c]=abc&a[d]=5` beside a ruled `a[d]`, which `0.2.0` refused, now passes. When a
+  name is declared below the shared key (`a[c][d]`), the key takes only that name, so `a[c][evil]=1` is still refused
+  (unless a `*`, comma or appended key sits below it, which the file names: it answers `200` then, and with a `*` name
+  `validated()` keeps the key), and a value that is not an array (`a[c]=5`), which used to be refused, passes and is
+  left out. This is a breaking change: drop the key, or declare it. A closed form body that declares a name typed
+  `array` beside a name below it (`ids` beside `ids[]`) now gets a finding in the generated file, which says the key
+  check accepts the level the name is delivered at, and the doctor counts `additionalProperties` as one more gap there,
+  where nothing was said. Nothing is refused or accepted differently for it.
 - **A form body that declares a name typed `object` beside a name a form nests under it now judges both, where it judged
   neither at the top level.** `p` typed `object` beside `p[s]`, and `x[b]` beside `x[b][c]` at any depth: a form
   delivers an object only as an array, so the object keeps the rules it has alone and the nested name keeps its own
-  (`'p' => ['sometimes', 'array']`, `'p.s' => ['sometimes', 'integer']`). Requests that answered `200` now answer `422`
-  to a client that asks for JSON (see
+  (`'p' => ['sometimes', 'array']`, `'p.s' => ['sometimes', 'integer', 'numeric']`). Requests that answered `200` now
+  answer `422` to a client that asks for JSON (see
   [What a client gets when a request is refused](./docs/guide/code-generation/request-validation.md#what-a-client-gets-when-a-request-is-refused)):
   `p=abc` and `p[s]=abc`, a required top-level `p` left out of an open or a closed body (`q=1` alone), a required nested
   object left out of a closed body, and a required key of the object. Below the top level the names had rules before,
@@ -212,13 +222,13 @@ tags: [versions, conventions, planning]
   satisfied by `x[b][c]=5` alone, as the generated file says (a form cannot send an empty object). A `dependentRequired`
   the object triggers and the required keys of an optional object are asked for when only the nested names are sent,
   which is stricter than the contract: the file says so, and `spec:doctor` counts them, with a line that says the
-  request asks for names the contract lets a client leave out (the line it writes for a merge patch is unchanged). The
-  two names themselves are no longer reported as unchecked. A closed object beside a `*` name or an appended name
-  (`p[*]`, `p[]`) keeps its level open, since `array:` cannot name those keys, and its finding says undeclared keys are
-  not refused. An object that declares the key a nested name arrives at (in its properties, its `required` or its
-  `dependentRequired`), a map object (one whose `additionalProperties` is a schema), a name typed `array`, and an object
-  in a body that is JSON as well keep both names unchecked, with a finding that says why. This is a breaking change:
-  send values the contract describes, or loosen the contract. The reasoning is in
+  request asks for names the contract lets a client leave out. The two names themselves are no longer reported as
+  unchecked. A closed object beside a `*` name or an appended name (`p[*]`, `p[]`) keeps its level open, since `array:`
+  cannot name those keys, and its finding says undeclared keys are not refused. An object that declares the key a nested
+  name arrives at (in its properties, its `required` or its `dependentRequired`), a map object (one whose
+  `additionalProperties` is a schema), a name typed `array`, and an object in a body that is JSON as well keep both
+  names unchecked, with a finding that says why. This is a breaking change: send values the contract describes, or
+  loosen the contract. The reasoning is in
   [ADR 0027](./docs/project/decisions/0027-let-a-form-object-hold-the-names-below-it.md), and this ships
   [#221](https://github.com/Gcob/lara-spec-first/issues/221).
 - **A closed form body that declares `page` beside `page[size]` now refuses an undeclared key below `page`, where it
@@ -290,7 +300,6 @@ tags: [versions, conventions, planning]
   every move on the exit-code axis is major, in either direction, so a green CI step that expected `0` here can turn
   red. Rename one of the two, or accept what the report says. A plain name beside the names PHP nests under it (`page`
   beside `page[size]`) keeps its rules, so the doctor reports nothing for it.
-
 - **A schema written under `additionalProperties` is now read into the contract.**
   `additionalProperties: {type: integer}` on a body or a property, and the same beside a `$ref` at 3.1
   (`{$ref: Base, additionalProperties: {$ref: Pet}}`, with the `$ref` followed), is carried as the schema every value
@@ -438,10 +447,10 @@ tags: [versions, conventions, planning]
   Laravel 12 older than 12.55, and no generated rule needs anything older. CI's lowest-dependencies run now has one leg
   per Laravel major, installs Laravel 12.55.0 and 13.0.0, and fails when it gets any other version, and a unit test in
   CI's `static` job fails when `composer.json` and the workflow disagree on a floor. Composer 2.9 and newer refuses, by
-  default, a Laravel with a known security advisory, which today means anything below 12.71 or from 13.0 to 13.39: that
-  is a reason to upgrade Laravel, not a limit of this package, and the package's own check turns Composer's security
-  blocking off for that install only. This is a breaking change: an application on Laravel 12.22 to 12.54 cannot install
-  this version, so upgrade Laravel first. The reasoning is in
+  default, a Laravel with a known security advisory, which on 2026-11-19 meant anything below 12.71 or from 13.0 to
+  13.39: that is a reason to upgrade Laravel, not a limit of this package, and the package's own check turns Composer's
+  security blocking off for that install only. This is a breaking change: an application on Laravel 12.22 to 12.54
+  cannot install this version, so upgrade Laravel first. The reasoning is in
   [ADR 0018](./docs/project/decisions/0018-test-the-declared-laravel-floor.md), and this ships
   [#188](https://github.com/Gcob/lara-spec-first/issues/188).
 - **An integer of a body that is JSON and a form now judges a JSON client's number by its exact value, so a float a hair
@@ -452,9 +461,10 @@ tags: [versions, conventions, planning]
   reads them. A form client's text is judged as before (`42` and `+42` pass, `1.0` does not), and a JSON client's `"42"`
   still gets through, which the generated file's finding states. A value that is no number at all (`"abc"`, `true`, and
   the `null` an empty form field becomes) now reads "must be a number" beside "must be an integer", from either client.
-  This is a breaking change: a JSON client that sent `true` or a near-whole float for such an integer gets a `422`, a
-  project's `validation.custom.<field>.integer` message no longer applies there, and a request generated before keeps
-  `integer` until `spec:build` runs again. The reasoning is in
+  `true` with a `minimum` above 1 (or a `maximum` below 1) also reads that bound's message. This is a breaking change: a
+  JSON client that sent `true` or a near-whole float for such an integer gets a `422`, a project's
+  `validation.custom.<field>.integer` message no longer applies there, and a request generated before keeps `integer`
+  until `spec:build` runs again. The reasoning is in
   [ADR 0019](./docs/project/decisions/0019-judge-a-json-integer-by-its-value.md), which supersedes ADR 0016, and this
   ships [#196](https://github.com/Gcob/lara-spec-first/issues/196).
 - **A required object `query` parameter written with `form` and `explode: false` now asks for its key, and the findings
@@ -477,10 +487,10 @@ tags: [versions, conventions, planning]
   default as a list written with brackets, so `?filter[ids]=1,2` and `?filter[ids]=1`, which `0.2.0` let through, now
   answer `422` unless the key is `comma` or `any`. A property whose name holds a bracket, or a `deepObject` that shares
   its key with another query name, keeps a finding. Every finding names a property the way a client writes it
-  (`filter[active]`), where it named the dotted rule key. This is a breaking change: send the value the contract
-  describes, loosen the contract, or set `query.deep_object_arrays` to the way your clients write an array. It closes
-  the `0.2.0` `Known limits` item for [#139](https://github.com/Gcob/lara-spec-first/issues/139), and the reasoning is
-  in [ADR 0022](./docs/project/decisions/0022-read-a-deep-object-query-by-its-brackets.md) for the object and
+  (`filter[active]`). This is a breaking change: send the value the contract describes, loosen the contract, or set
+  `query.deep_object_arrays` to the way your clients write an array. It closes the `0.2.0` `Known limits` item for
+  [#139](https://github.com/Gcob/lara-spec-first/issues/139), and the reasoning is in
+  [ADR 0022](./docs/project/decisions/0022-read-a-deep-object-query-by-its-brackets.md) for the object and
   [ADR 0023](./docs/project/decisions/0023-read-an-array-in-a-deep-object-as-the-app-declares.md) for the array.
 - **`spec:doctor`'s exit code moves for a `query` parameter, in three directions.** From `0` to `2`: a keyword inside a
   `deepObject` that no rule enforces (a property's `format: uri-reference`, an item's too inside an array the key
@@ -493,17 +503,17 @@ tags: [versions, conventions, planning]
   one.
 - **The build refuses a `query` parameter named like any top-level name the body's schema writes, where it refused only
   a name that had a rule.** A name the body writes without a rule of its own slipped through: a name in `required` that
-  `properties` does not declare, in a body that is optional, that may be `null`, that is read as a form, or that a
-  `PATCH` sends (whose required list is read as partial by default), a name an `allOf` branch requires, and a
-  `dependentRequired` name `properties` does not declare. The request reads such a key from the query string and drops
-  the body's copy, so the query string could fill, or hide, a key the body's contract states. `spec:build` and
-  `spec:make` now stop with a message that names the body's name and says the request drops the body's copy, and
-  `spec:doctor` reports it under `Routing outcome`. Its exit code can rise from `0` to `2`, and from `1` to `2` when the
-  contract also had a document fault the refused rule set carried (the doctor leaves that fault out of the report while
-  the build refuses the operation). A body key the schema does not name (an open map's) is still read from the query
-  string, with its finding. Only a body read as an object counts: an array body, or a typeless one that names no
-  `properties`, still builds. This is a breaking change: a contract that built is refused, and every move on the
-  exit-code axis is major, so a green CI step can turn red. Rename the `query` parameter or the body's name. This ships
+  `properties` does not declare, or one an `allOf` branch requires, in an optional body that declares no property (a
+  required key of an optional body asks through its siblings, and has none) and in a `PATCH` body (whose required list
+  is read as partial by default). The request reads such a key from the query string and drops the body's copy, so the
+  query string could fill, or hide, a key the body's contract states. `spec:build` and `spec:make` now stop with a
+  message that names the body's name and says the request drops the body's copy, and `spec:doctor` reports it under
+  `Routing outcome`. Its exit code can rise from `0` to `2`, and from `1` to `2` when the contract also had a document
+  fault the refused rule set carried (the doctor leaves that fault out of the report while the build refuses the
+  operation). A body key the schema does not name (an open map's) is still read from the query string, with its finding.
+  Only a body read as an object counts: an array body, or a typeless one that names no `properties`, still builds. This
+  is a breaking change: a contract that built is refused, and every move on the exit-code axis is major, so a green CI
+  step can turn red. Rename the `query` parameter or the body's name. This ships
   [#158](https://github.com/Gcob/lara-spec-first/issues/158).
 - **`spec:doctor` now names what a field the generated request drops whole states, and its exit code can rise from `0`
   to `2`.** A form field PHP delivers under no name or under another's key, and the form side of a name PHP rewrites in
@@ -541,10 +551,11 @@ tags: [versions, conventions, planning]
   returns the partial type, whose nested objects outside an array are partial types of their own
   (`AddressPartialInputDto`), generated only where a merge patch reaches them; an object in an array's items keeps its
   full type. Until now the media type was not read: the operation had no request class, nothing was checked, and
-  `spec:doctor` counted it. Beside `application/json` or a form over one schema, the other media type decides, and where
-  it reads a list as written (the top-level list on a `POST` or a `PUT`, or on a `PATCH` under `requests.patch` set to
-  `as_written`; a nested object's on every method), so does the one rule set, and the build and the doctor count it.
-  Over another schema than theirs, the merge patch stays unread and counted, as before. A merge patch read alone, nested
+  `spec:doctor` did not count it. Beside `application/json` or a form over one schema, the other media type decides, and
+  where it reads a list as written (the top-level list on a `POST` or a `PUT`, or on a `PATCH` under `requests.patch`
+  set to `as_written`; a nested object's on every method), so does the one rule set, and the build and the doctor count
+  it. Over another schema than theirs, the merge patch is not read: the other media type's rules judge it, stricter and
+  looser than its own schema says (see `Known limits`), and the doctor counts it. A merge patch read alone, nested
   objects included, leaves nothing for `spec:doctor` to count; a merge patch declared beside `application/json` or a
   form is counted wherever the one rule set holds it to a list it may leave out, and the doctor says what is true of it:
   the request asks for names a merge patch may leave out, so it is stricter than the contract, not looser (the build's
@@ -553,32 +564,39 @@ tags: [versions, conventions, planning]
   generated file and the doctor say so for any `+json` media type the package doesn't read beside one it reads, JSON or
   a form. This is a breaking change: the generated controller's `routeAction` gains the request parameter, so a custom
   controller of such an operation must take it; a client that sent a value the schema refuses, or a JSON Patch beside a
-  merge patch, now gets a `422`; a schema's partial type that a merge patch reaches, and that a `PATCH` or an optional
-  body also reads, takes partial nested types for both, so a nested property of it may be `Optional` for that `PATCH` or
-  optional body; and a schema or an inline property named like a nested partial type (`AddressPartial` beside an
-  `Address` a merge patch reaches, or `schedule_partial` beside `schedule`) now stops the build, as one named like a
-  body's partial type does. The reasoning is in
-  [ADR 0026](./docs/project/decisions/0026-read-a-patch-body-by-its-media-type-then-the-app.md) and
+  merge patch, now gets a `422`; `spec:doctor` can exit `2` where it exited `0`, for a merge patch beside a media type
+  that reads a list as written, and for a JSON Patch (or another `+json` type the package does not read) beside a merge
+  patch; a schema's partial type that a merge patch reaches, and that a `PATCH` or an optional body also reads, takes
+  partial nested types for both, so a nested property of it may be `Optional` for that `PATCH` or optional body; and a
+  schema or an inline property named like a nested partial type (`AddressPartial` beside an `Address` a merge patch
+  reaches, or `schedule_partial` beside `schedule`) now stops the build, as one named like a body's partial type does.
+  The reasoning is in [ADR 0026](./docs/project/decisions/0026-read-a-patch-body-by-its-media-type-then-the-app.md) and
   [ADR 0028](./docs/project/decisions/0028-read-the-nested-objects-of-a-merge-patch-as-partial.md).
 - **The partial DTO's findings no longer name the method.** "A `PATCH` reads it" is now "A partial update reads it", and
   the full type of "a body that only a `PATCH` or an optional body sends" says "a partial update", which stays true for
   a merge patch. A generated input DTO changes by that line on the next `spec:build`.
-
+- **A JSON float of more than 14 significant digits, on a field with `multipleOf`, is judged as the double PHP reads,
+  where it was rounded by the server's `precision` first.** `0.30000000000000004` by `0.01` answered `200` on `0.2.0`
+  and answers `422` now, since it is no multiple of `0.01`: Laravel's `multiple_of` rounds it to `0.3` and passes it, by
+  the server's `precision` setting, so an app with another `precision` got another answer. The package's `MultipleOf`
+  (`Gcob\LaraSpecFirst\Validation\MultipleOf`) judges the digits PHP holds, so the answer no longer depends on that
+  setting. This is a breaking change: a client that sent such a float and got a `200` now gets a `422`. Send the decimal
+  the client means (`0.3`). A request generated before keeps `multiple_of` until the next `spec:build`. The reasoning is
+  in [ADR 0021](./docs/project/decisions/0021-judge-multipleof-from-the-digits.md), and this ships
+  [#214](https://github.com/Gcob/lara-spec-first/issues/214).
 - **An integer read from a query string or a form keeps its `minimum` and `maximum` on Laravel 13.44, where a text with
-  a vertical tab got past them.** From Laravel 13.44, `numeric` refuses a text that holds a vertical tab or a form feed,
-  and `min` and `max` follow it: on such a text they compare its length. Laravel's `integer` still takes a vertical tab
-  around the digits. Laravel's default `TrimStrings` middleware removes one at the ends of a value, but not one beside a
-  comma in a list read with `query.deep_object_arrays: comma`, which is split after it, so in a default app
-  `?filter[ids]=5,999%0B,7` passed a `maximum: 100`, and without `TrimStrings` so did `?limit=%0B99999`. A generated
-  request now gives a query parameter's and a form field's integer `numeric` beside `integer`, as it already gives a
-  JSON integer, so on Laravel 13.44 such a text gets a `422`, "must be a number", in bounds or out. On every Laravel, a
-  JSON client of an operation that declares only a form now gets a `422` for `true` sent as an integer, which `integer`
-  read as `1`, and a value that is no number at all (`abc`, the `null` an empty optional field becomes, an array such as
-  `field[]=5`, `false`) now reads "must be a number" beside "must be an integer". This is a breaking change: on Laravel
-  13.44 a client that sent a vertical tab around an integer in bounds now gets a `422` (beside a comma in a `comma`
-  list, or anywhere without `TrimStrings`), so does a JSON `true` for an integer of a form-only operation on every
-  version, and a request generated before keeps `integer` alone until `spec:build` runs again. This ships
-  [#263](https://github.com/Gcob/lara-spec-first/issues/263).
+  a vertical tab got past them without `TrimStrings`.** From Laravel 13.44, `numeric` refuses a text that holds a
+  vertical tab or a form feed, and `min` and `max` follow it: on such a text they compare its length. Laravel's
+  `integer` still takes a vertical tab around the digits. Laravel's default `TrimStrings` middleware removes one at the
+  ends of a value, so an app that turns it off lets `?limit=%0B99999` pass a `maximum: 100`. A generated request now
+  gives a query parameter's and a form field's integer `numeric` beside `integer`, as it already gives a JSON integer,
+  so on Laravel 13.44 such a text gets a `422`, "must be a number", in bounds or out. On every Laravel, a JSON client of
+  an operation that declares only a form now gets a `422` for `true` sent as an integer, which `integer` read as `1`,
+  and a value that is no number at all (`abc`, the `null` an empty optional field becomes, an array such as `field[]=5`,
+  `false`) now reads "must be a number" beside "must be an integer". This is a breaking change: on Laravel 13.44 a
+  client that sent a vertical tab around an integer in bounds, to an app without `TrimStrings`, now gets a `422`, so
+  does a JSON `true` for an integer of a form-only operation on every version, and a request generated before keeps
+  `integer` alone until `spec:build` runs again. This ships [#263](https://github.com/Gcob/lara-spec-first/issues/263).
 
 ### Fixed
 
@@ -651,29 +669,26 @@ tags: [versions, conventions, planning]
 - **A 3.0 `format: binary` part written `contentType: text/plain` was reported in a `multipart/form-data` body alone and
   read as the default in a form-encoded or mixed one.** 3.0 gives it `application/octet-stream`, so all three bodies now
   report it. See [#131](https://github.com/Gcob/lara-spec-first/issues/131).
-- **A JSON number PHP cannot hold, on a field with `multipleOf`, is refused with a `422`, where the request answered
-  `500`.** PHP reads `1e400` in a JSON body as `INF`, and Laravel's `multiple_of` throws on it. Every field with
-  `multipleOf` now gets the package's `MultipleOf` (`Gcob\LaraSpecFirst\Validation\MultipleOf`) in place of
+- **A field with `multipleOf` refuses a JSON number PHP cannot hold with a `422`, where the request answered `500`, and
+  judges a number written as text exactly and in milliseconds, where a huge exponent or a long decimal took seconds or
+  answered `500`.** PHP reads `1e400` in a JSON body as `INF`, and Laravel's `multiple_of` throws on it. Every field
+  with `multipleOf` now gets the package's `MultipleOf` (`Gcob\LaraSpecFirst\Validation\MultipleOf`) in place of
   `multiple_of`, in a body and in the query, with `multiple_of`'s message, custom messages and `failed()` entry. Such a
   number is refused whatever the divisor, though the contract accepts some (`1e400` is a multiple of `0.5`): once read,
-  its value is gone. A request generated before keeps `multiple_of` until the next `spec:build`. The reasoning is in
-  [ADR 0021](./docs/project/decisions/0021-judge-multipleof-from-the-digits.md), and this ships
-  [#198](https://github.com/Gcob/lara-spec-first/issues/198).
-- **A number written as text, on a field with `multipleOf`, is judged exactly and in milliseconds, where a huge exponent
-  or a long decimal took seconds or answered `500`.** Up to Laravel 12.73 and 13.43, Laravel's `multiple_of` writes out
-  every digit an exponent stands for: under a 128 MB memory limit, `?amount=1e50000000` took over 2 seconds,
-  `1e80000000` exhausted memory, a fatal error that answered `500`, and an exponent too large for brick/math answered
-  `500` too. From 12.74 and 13.44 it refuses any text whose exponent is outside `[-1000, 1000]` instead, whatever its
-  value, though the contract accepts it. Without the GMP and BCMath extensions, an 8 KB decimal took several seconds.
-  `MultipleOf` now decides from the number's digits and exponent, with PHP integers, in time that grows with the length
-  of the text and never with its exponent, and answers every other value as `multiple_of` does, except a JSON float of
-  more than 14 significant digits, which it judges as the double PHP reads (`0.30000000000000004` is no multiple of
-  `0.01`, where `multiple_of` rounds it to `0.3` and passes it, by the server's `precision` setting); from Laravel 12.74
-  and 13.44, a text whose exponent is outside `[-1000, 1000]`, which `multiple_of` refuses whatever its value; and from
-  13.44, a text with a vertical tab around the digits, which `numeric` and `multiple_of` refuse, where `MultipleOf`
-  judges the number Laravel's trim reads (`\v4` is a multiple of 2) and leaves the refusal to the type rule beside it.
-  So `1e99999999999999999999` and `1e1001` are multiples of 2, and pass, on every Laravel. The reasoning is in
-  [ADR 0021](./docs/project/decisions/0021-judge-multipleof-from-the-digits.md), and this ships
+  its value is gone. Up to Laravel 12.73 and 13.43, Laravel's `multiple_of` writes out every digit an exponent stands
+  for: under a 128 MB memory limit, `?amount=1e50000000` took over 2 seconds, `1e80000000` exhausted memory, a fatal
+  error that answered `500`, and an exponent too large for brick/math answered `500` too. From 12.74 and 13.44 it
+  refuses any text whose exponent is outside `[-1000, 1000]` instead, whatever its value, though the contract accepts
+  it. Without the GMP and BCMath extensions, an 8 KB decimal took several seconds. `MultipleOf` now decides from the
+  number's digits and exponent, with PHP integers, in time that grows with the length of the text and never with its
+  exponent, and answers every other value as `multiple_of` does, except a JSON float of more than 14 significant digits
+  (see the `Changed` entry on it); from Laravel 12.74 and 13.44, a text whose exponent is outside `[-1000, 1000]`, which
+  `multiple_of` refuses whatever its value; and from 13.44, a text with a vertical tab around the digits, which
+  `numeric` and `multiple_of` refuse, where `MultipleOf` judges the number Laravel's trim reads (`\v4` is a multiple
+  of 2) and leaves the refusal to the type rule beside it. So `1e99999999999999999999` and `1e1001` are multiples of 2,
+  and pass, on every Laravel. A request generated before keeps `multiple_of` until the next `spec:build`. The reasoning
+  is in [ADR 0021](./docs/project/decisions/0021-judge-multipleof-from-the-digits.md), and this ships
+  [#198](https://github.com/Gcob/lara-spec-first/issues/198) and
   [#214](https://github.com/Gcob/lara-spec-first/issues/214).
 
 ### Known limits
