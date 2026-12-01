@@ -185,6 +185,6 @@ nested object of `application/json`. JSON Patch stays unread.
   partial type does. The CHANGELOG lists it.
 - **`toArray()` holds what was sent, and merging it into the stored resource is the controller's.** The package
   validates and types the patch and does not apply it. The demo's `changeEvent` shows the merge.
-- **ADR 0026 keeps its wording and its status.** Most of it still holds: the media type answers first, the key answers
-  the rest, the mixed case, JSON Patch and `null`. This record replaces its passage on a nested object and the
-  Consequences bullet on it.
+- **ADR 0026 keeps its wording, and its status line names the passage this record replaces.** Most of it still holds:
+  the media type answers first, the key answers the rest, the mixed case, JSON Patch and `null`. This record replaces
+  its passage on a nested object and the Consequences bullet on it.
