@@ -308,8 +308,8 @@ it('writes the package rule for multipleOf on a form name behind Rule::when', fu
     ), controllerShortName: 'CreateThingController');
 
     expect($emitted)
-        ->toContain("['sometimes', 'integer', new MultipleOf('2')],\n                ['array'],")
-        ->toContain("'page.size' => ['sometimes', 'integer', new MultipleOf('2')],")
+        ->toContain("['sometimes', 'integer', 'numeric', new MultipleOf('2')],\n                ['array'],")
+        ->toContain("'page.size' => ['sometimes', 'integer', 'numeric', new MultipleOf('2')],")
         ->toContain("use Gcob\\LaraSpecFirst\\Validation\\MultipleOf;\n")
         ->and(pintAcceptsEmitted($emitted))->toBeTrue();
 });
@@ -512,7 +512,7 @@ it('puts the names a form delivered back before dto() builds the DTO', function 
         ->and($emitted)->toContain('CreateThingInputDto::from($this->contractNames($validator->validated()));')
         ->and($emitted)->toContain('private function contractNames(array $payload): array')
         ->and($emitted)->toContain("'user_name' => ['sometimes', 'string'],")
-        ->and($emitted)->toContain("'page.size' => ['sometimes', 'integer'],")
+        ->and($emitted)->toContain("'page.size' => ['sometimes', 'integer', 'numeric'],")
         ->and(emittedRequest(bodyOnlyOperation(), controllerShortName: 'CreateThingController'))
         ->not->toContain('contractNames');
 });
@@ -549,14 +549,14 @@ it('writes a form name behind Rule::when and keeps an array out of the DTO', fun
         ->toContain(
             "            'page' => Rule::when(\n"
             ."                fn (Fluent \$input): bool => ! is_array(\$input->get('page')),\n"
-            ."                ['sometimes', 'integer', 'min:1'],\n"
+            ."                ['sometimes', 'integer', 'numeric', 'min:1'],\n"
             ."                ['array'],\n"
             .'            ),'
         )
-        ->toContain("            'page.size' => ['sometimes', 'integer'],")
+        ->toContain("            'page.size' => ['sometimes', 'integer', 'numeric'],")
         // A step that holds a dot cannot be written as one dotted key.
         ->toContain("fn (Fluent \$input): bool => ! is_array(data_get(\$input, ['filter', 'a.b'])),")
-        ->toContain("            'user_name.x' => ['sometimes', 'integer'],")
+        ->toContain("            'user_name.x' => ['sometimes', 'integer', 'numeric'],")
         ->toContain("private const SCALAR_NAMES = ['page', 'filter[a.b]', 'user_name'];")
         ->toContain('CreateThingInputDto::from($this->contractNames($validator->validated()));')
         ->toContain(
@@ -634,7 +634,7 @@ it('writes the declared keys below a shaped form name in its array branch when t
         ->toContain(
             "            'page' => Rule::when(\n"
             ."                fn (Fluent \$input): bool => ! is_array(\$input->get('page')),\n"
-            ."                ['sometimes', 'integer'],\n"
+            ."                ['sometimes', 'integer', 'numeric'],\n"
             ."                ['array:size'],\n"
             .'            ),'
         )
@@ -951,11 +951,11 @@ it('writes a plain query name behind Rule::when beside the names PHP nests under
         ->toContain(
             "            'page' => Rule::when(\n"
             ."                fn (Fluent \$input): bool => ! is_array(\$input->get('page')),\n"
-            ."                ['sometimes', 'integer', 'min:1'],\n"
+            ."                ['sometimes', 'integer', 'numeric', 'min:1'],\n"
             ."                ['array'],\n"
             .'            ),'
         )
-        ->toContain("            'page.size' => ['sometimes', 'integer'],")
+        ->toContain("            'page.size' => ['sometimes', 'integer', 'numeric'],")
         // A step that holds a dot cannot be written as one dotted key.
         ->toContain("fn (Fluent \$input): bool => ! is_array(data_get(\$input, ['filter', 'a.b'])),")
         ->toContain("private const QUERY_KEYS = ['page', 'filter'];");

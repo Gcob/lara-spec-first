@@ -129,11 +129,11 @@ it('keeps the loose scalar rules for a query parameter and a form field', functi
         content: ['multipart/form-data' => objectSchema($scalars)],
     ), new RuleSetOptions)->rules;
 
-    expect($queried['limit'])->toBe(['sometimes', 'integer'])
+    expect($queried['limit'])->toBe(['sometimes', 'integer', 'numeric'])
         ->and($queried['scale'])->toBe(['sometimes', 'numeric'])
-        ->and($form['count'])->toBe(['sometimes', 'integer'])
+        ->and($form['count'])->toBe(['sometimes', 'integer', 'numeric'])
         ->and($form['ratio'])->toBe(['sometimes', 'numeric'])
-        ->and($multipart['count'])->toBe(['sometimes', 'integer'])
+        ->and($multipart['count'])->toBe(['sometimes', 'integer', 'numeric'])
         ->and($multipart['ratio'])->toBe(['sometimes', 'numeric']);
 });
 
@@ -211,7 +211,7 @@ it('writes the package rule for multipleOf on a query parameter', function (Sche
         query: [new QueryParameter('limit', new Schema(types: [$type], multipleOf: 2.0))],
     ), new RuleSetOptions);
 
-    expect($set->rules['limit'])->toEqual(['sometimes', $type === SchemaType::Integer ? 'integer' : 'numeric', new MultipleOf('2')])
+    expect($set->rules['limit'])->toEqual(['sometimes', ...($type === SchemaType::Integer ? ['integer', 'numeric'] : ['numeric']), new MultipleOf('2')])
         ->and($set->usesMultipleOf())->toBeTrue();
 })->with(['an integer' => [SchemaType::Integer], 'a number' => [SchemaType::Number]]);
 
@@ -302,8 +302,8 @@ it('says nothing about a float for an integer a form or a query string carries',
     $form = RuleSetBuilder::for(operationWithInput(content: ['application/x-www-form-urlencoded' => objectSchema(['one' => $integer])]), new RuleSetOptions);
     $query = RuleSetBuilder::for(operationWithInput(method: 'get', query: [new QueryParameter('limit', $integer)]), new RuleSetOptions);
 
-    expect($form->rules['one'])->toBe(['sometimes', 'integer'])
-        ->and($query->rules['limit'])->toBe(['sometimes', 'integer'])
+    expect($form->rules['one'])->toBe(['sometimes', 'integer', 'numeric'])
+        ->and($query->rules['limit'])->toBe(['sometimes', 'integer', 'numeric'])
         ->and($form->usesWholeNumber())->toBeFalse()
         ->and($query->usesWholeNumber())->toBeFalse()
         ->and($form->stricter)->toBe([])
@@ -807,7 +807,7 @@ it('keys a query parameter by its own name and its own required flag', function 
     ), new RuleSetOptions);
 
     expect($set->rules)->toBe([
-        'page' => ['sometimes', 'integer'],
+        'page' => ['sometimes', 'integer', 'numeric'],
         // `present` for the same reason a body string gets it: `?tenant=` is
         // a string the contract allows.
         'tenant' => ['present', 'string'],
@@ -915,8 +915,8 @@ it('reports a malformed style or explode as a fault in the document', function (
     yield 'an unknown style on an object' => [$object, 'bogus', false, false, 'filter', ['filter' => ['sometimes']], '`filter` writes a `style` of `bogus`'];
     yield 'a number as the style of an array' => [$array, 5, false, true, 'tag', ['tag' => ['present']], '`tag` writes a `style` of `5`'];
     yield 'an unknown style on an array' => [$array, 'bogus', false, true, 'tag', ['tag' => ['present']], '`tag` writes a `style` of `bogus`'];
-    yield 'a number as the style of an integer' => [$integer, 5, false, true, 'limit', ['limit' => ['required', 'integer']], '`limit` writes a `style` of `5`'];
-    yield 'an unknown style on an integer' => [$integer, 'bogus', false, true, 'limit', ['limit' => ['required', 'integer']], '`limit` writes a `style` of `bogus`'];
+    yield 'a number as the style of an integer' => [$integer, 5, false, true, 'limit', ['limit' => ['required', 'integer', 'numeric']], '`limit` writes a `style` of `5`'];
+    yield 'an unknown style on an integer' => [$integer, 'bogus', false, true, 'limit', ['limit' => ['required', 'integer', 'numeric']], '`limit` writes a `style` of `bogus`'];
     // A style no query takes (`simple` is a path and header style) is as wrong as one nobody defined.
     yield 'a style of another location' => [$object, 'simple', false, false, 'filter', ['filter' => ['sometimes']], '`filter` writes a `style` of `simple`'];
     // A required object sent as one string is asked for, but only under a style OpenAPI defines: a malformed one never is.
@@ -1016,8 +1016,8 @@ it('builds the rules of a deepObject query parameter', function (
             'page',
             [
                 'page' => ['present', 'array:size,number', 'required_array_keys:size'],
-                'page.size' => ['sometimes', 'integer', 'min:1', new MultipleOf('5')],
-                'page.number' => ['sometimes', 'integer'],
+                'page.size' => ['sometimes', 'integer', 'numeric', 'min:1', new MultipleOf('5')],
+                'page.number' => ['sometimes', 'integer', 'numeric'],
             ],
             ['page'],
             true,
@@ -1036,7 +1036,7 @@ it('builds the rules of a deepObject query parameter', function (
             objectSchema(['size' => new Schema(types: [SchemaType::Integer])]),
             true,
             'filter',
-            ['filter' => ['sometimes', 'array'], 'filter.size' => ['sometimes', 'integer']],
+            ['filter' => ['sometimes', 'array'], 'filter.size' => ['sometimes', 'integer', 'numeric']],
             ['filter'],
             false,
         ],
@@ -1056,7 +1056,7 @@ it('builds the rules of a deepObject query parameter', function (
             new Schema(types: [SchemaType::Object], additionalPropertiesSchema: $integer),
             false,
             'labels',
-            ['labels' => ['sometimes', 'array'], 'labels.*' => ['integer']],
+            ['labels' => ['sometimes', 'array'], 'labels.*' => ['integer', 'numeric']],
             ['labels'],
             false,
         ],
@@ -1064,7 +1064,7 @@ it('builds the rules of a deepObject query parameter', function (
             objectSchema(['a.b' => $integer]),
             false,
             'filter',
-            ['filter' => ['sometimes', 'array'], 'filter.a\.b' => ['sometimes', 'integer']],
+            ['filter' => ['sometimes', 'array'], 'filter.a\.b' => ['sometimes', 'integer', 'numeric']],
             ['filter'],
             false,
         ],
@@ -1072,7 +1072,7 @@ it('builds the rules of a deepObject query parameter', function (
             objectSchema(['size' => $integer]),
             false,
             'user.filter',
-            ['user_filter' => ['sometimes', 'array'], 'user_filter.size' => ['sometimes', 'integer']],
+            ['user_filter' => ['sometimes', 'array'], 'user_filter.size' => ['sometimes', 'integer', 'numeric']],
             ['user_filter'],
             false,
         ],
@@ -1150,7 +1150,7 @@ it('keeps today\'s handling for a deepObject parameter that shares its key', fun
     $size = new QueryParameter('page[size]', new Schema(types: [SchemaType::Integer], minimum: 1.0));
     $set = deepObjectRuleSet(objectSchema(['size' => new Schema(types: [SchemaType::Integer])]), false, 'page', true, [$size]);
 
-    expect($set->rules)->toBe(['page' => ['sometimes'], 'page.size' => ['sometimes', 'integer', 'min:1']])
+    expect($set->rules)->toBe(['page' => ['sometimes'], 'page.size' => ['sometimes', 'integer', 'numeric', 'min:1']])
         ->and($set->findings)->toHaveCount(1)
         ->and($set->findings[0])->toContain('`page` is a `query` parameter typed `object`')
         ->and($set->findings[0])->toContain('`page[size]`')
@@ -1454,7 +1454,7 @@ it('checks an array inside a deepObject by its brackets', function (
             [
                 'filter' => ['present', 'array', 'required_array_keys:ids'],
                 'filter.ids' => ['sometimes', 'array', 'list', 'min:1', 'max:3'],
-                'filter.ids.*' => ['integer', 'distinct'],
+                'filter.ids.*' => ['integer', 'numeric', 'distinct'],
             ],
             ['`filter[ids]`'],
         ],
@@ -1464,7 +1464,7 @@ it('checks an array inside a deepObject by its brackets', function (
                 'filter' => ['sometimes', 'array'],
                 'filter.created' => ['sometimes', 'array'],
                 'filter.created.ids' => ['sometimes', 'array', 'list', 'min:1'],
-                'filter.created.ids.*' => ['integer'],
+                'filter.created.ids.*' => ['integer', 'numeric'],
             ],
             ['`filter[created][ids]`'],
         ],
@@ -1474,7 +1474,7 @@ it('checks an array inside a deepObject by its brackets', function (
                 'filter' => ['sometimes', 'array'],
                 'filter.rows' => ['sometimes', 'array', 'list'],
                 'filter.rows.*' => ['array', 'required_array_keys:a'],
-                'filter.rows.*.a' => ['sometimes', 'integer'],
+                'filter.rows.*.a' => ['sometimes', 'integer', 'numeric'],
             ],
             ['`filter[rows]`'],
         ],
@@ -1483,7 +1483,7 @@ it('checks an array inside a deepObject by its brackets', function (
             [
                 'filter' => ['sometimes', 'array'],
                 'filter.*' => ['array', 'list', 'max:2'],
-                'filter.*.*' => ['integer'],
+                'filter.*.*' => ['integer', 'numeric'],
             ],
             ['`filter[*]`'],
         ],
@@ -1493,7 +1493,7 @@ it('checks an array inside a deepObject by its brackets', function (
                 'filter' => ['sometimes', 'array'],
                 'filter.m' => ['sometimes', 'array', 'list'],
                 'filter.m.*' => ['array', 'list'],
-                'filter.m.*.*' => ['integer'],
+                'filter.m.*.*' => ['integer', 'numeric'],
             ],
             ['`filter[m]`'],
         ],
@@ -1693,12 +1693,12 @@ it('keeps the configured reading when the walk lowers its depth', function (Deep
     yield 'any' => [DeepObjectArrays::Any, ['filter.ids' => ['sometimes']], true];
     yield 'brackets' => [
         DeepObjectArrays::Brackets,
-        ['filter.ids' => ['sometimes', 'array', 'list', 'min:1'], 'filter.ids.*' => ['integer']],
+        ['filter.ids' => ['sometimes', 'array', 'list', 'min:1'], 'filter.ids.*' => ['integer', 'numeric']],
         false,
     ];
     yield 'comma' => [
         DeepObjectArrays::Comma,
-        ['filter.ids' => ['sometimes', 'array', 'list', 'min:1'], 'filter.ids.*' => ['integer']],
+        ['filter.ids' => ['sometimes', 'array', 'list', 'min:1'], 'filter.ids.*' => ['integer', 'numeric']],
         false,
     ];
 });
@@ -2098,7 +2098,7 @@ it('reports a media type it does not read rather than refusing it', function ():
         query: [new QueryParameter('page', new Schema(types: [SchemaType::Integer]))],
     ), new RuleSetOptions);
 
-    expect($set->rules)->toBe(['page' => ['sometimes', 'integer']])
+    expect($set->rules)->toBe(['page' => ['sometimes', 'integer', 'numeric']])
         ->and(implode('', $set->findings))->toContain('`application/xml`, which this package does not read');
 });
 
@@ -2586,7 +2586,7 @@ it('asks the required names of a form PATCH under requests.patch as_written', fu
         )],
     ), asWritten());
 
-    expect($set->rules['page'])->toBe(['required', 'integer'])
+    expect($set->rules['page'])->toBe(['required', 'integer', 'numeric'])
         ->and($set->whenNotArray)->toBe([])
         ->and($set->stricter)->toHaveCount(1)
         ->and($set->stricter[0])->toContain('The contract asks for `page`');
@@ -2859,7 +2859,7 @@ it('compares the numbers of a unique list by value', function (string $mediaType
 })->with([
     'integers in a JSON body' => ['application/json', SchemaType::Integer, [new WholeNumber, 'numeric', 'distinct']],
     'numbers in a JSON body' => ['application/json', SchemaType::Number, ['numeric:strict', 'distinct']],
-    'integers in a form body' => ['application/x-www-form-urlencoded', SchemaType::Integer, ['integer', 'distinct']],
+    'integers in a form body' => ['application/x-www-form-urlencoded', SchemaType::Integer, ['integer', 'numeric', 'distinct']],
     'numbers in a form body' => ['application/x-www-form-urlencoded', SchemaType::Number, ['numeric', 'distinct']],
     'strings in a JSON body' => ['application/json', SchemaType::String, ['string', 'distinct:strict']],
     'booleans in a JSON body' => ['application/json', SchemaType::Boolean, ['boolean:strict', 'distinct:strict']],
@@ -3376,26 +3376,26 @@ it('judges the values of a root map beside query parameters, sparing the keys th
     yield 'a map root' => [
         [],
         [new QueryParameter('page', $integer)],
-        ['*' => [new WholeNumber, 'numeric'], 'page' => ['sometimes', 'integer']],
+        ['*' => [new WholeNumber, 'numeric'], 'page' => ['sometimes', 'integer', 'numeric']],
         ['page'],
     ];
     yield 'a root with properties' => [
         ['id' => $integer],
         [new QueryParameter('page', $integer)],
-        ['id' => ['sometimes', new WholeNumber, 'numeric'], '*' => [new WholeNumber, 'numeric'], 'page' => ['sometimes', 'integer']],
+        ['id' => ['sometimes', new WholeNumber, 'numeric'], '*' => [new WholeNumber, 'numeric'], 'page' => ['sometimes', 'integer', 'numeric']],
         ['id', 'page'],
     ];
     // The head, once: PHP delivers `page[size]` as `page.size`, and `page` itself is no key of the body.
     yield 'a rewritten query name' => [
         [],
         [new QueryParameter('page[size]', $integer), new QueryParameter('page[number]', $integer)],
-        ['*' => [new WholeNumber, 'numeric'], 'page.size' => ['sometimes', 'integer'], 'page.number' => ['sometimes', 'integer']],
+        ['*' => [new WholeNumber, 'numeric'], 'page.size' => ['sometimes', 'integer', 'numeric'], 'page.number' => ['sometimes', 'integer', 'numeric']],
         ['page'],
     ];
     yield 'two parameters' => [
         [],
         [new QueryParameter('page', $integer), new QueryParameter('limit', $integer)],
-        ['*' => [new WholeNumber, 'numeric'], 'page' => ['sometimes', 'integer'], 'limit' => ['sometimes', 'integer']],
+        ['*' => [new WholeNumber, 'numeric'], 'page' => ['sometimes', 'integer', 'numeric'], 'limit' => ['sometimes', 'integer', 'numeric']],
         ['page', 'limit'],
     ];
 });
@@ -3412,7 +3412,7 @@ it('keeps the plain wildcard where nothing is spared, and asks nothing of an ope
 
     expect($alone->rules)->toEqual(['*' => [new WholeNumber, 'numeric']])
         ->and($alone->undeclaredKeys)->toBe([])
-        ->and($open->rules)->toBe(['*' => ['sometimes'], 'page' => ['sometimes', 'integer']])
+        ->and($open->rules)->toBe(['*' => ['sometimes'], 'page' => ['sometimes', 'integer', 'numeric']])
         ->and($open->undeclaredKeys)->toBe([]);
 });
 
@@ -3747,7 +3747,7 @@ it('says nothing about the keys of a body that is closed and declares no propert
         query: [new QueryParameter('page', new Schema(types: [SchemaType::Integer]))],
     ), new RuleSetOptions);
 
-    expect($set->rules)->toBe(['page' => ['sometimes', 'integer']])
+    expect($set->rules)->toBe(['page' => ['sometimes', 'integer', 'numeric']])
         ->and($set->findings)->toBe([])
         ->and($set->leavesUnenforced())->toBeFalse();
 });
@@ -3814,8 +3814,8 @@ it('keeps the loose scalar rules for the values of a form map', function (string
 
     expect($set->rules)->toEqual(['*' => $rules]);
 })->with([
-    'form-encoded' => ['application/x-www-form-urlencoded', ['integer']],
-    'multipart' => ['multipart/form-data', ['integer']],
+    'form-encoded' => ['application/x-www-form-urlencoded', ['integer', 'numeric']],
+    'multipart' => ['multipart/form-data', ['integer', 'numeric']],
     'JSON only' => ['application/json', [new WholeNumber, 'numeric']],
 ]);
 
@@ -4139,7 +4139,7 @@ it('narrows a file part from encoding', function (
             ],
             ['data' => 'application/json; charset=utf-8', 'note' => 'text/plain', 'count' => 'Text/Plain', 'tags' => 'text/plain', 'rows' => 'application/json', 'doc' => 'application/octet-stream'],
             $multipart,
-            ['data' => ['sometimes', 'array'], 'note' => ['sometimes', 'string'], 'count' => ['sometimes', 'integer'],
+            ['data' => ['sometimes', 'array'], 'note' => ['sometimes', 'string'], 'count' => ['sometimes', 'integer', 'numeric'],
                 'tags' => ['sometimes', 'array', 'list'], 'tags.*' => ['string'], 'rows' => ['sometimes', 'array', 'list'], 'rows.*' => ['array'],
                 'doc' => ['sometimes', 'file']],
             [], []],
@@ -4371,7 +4371,7 @@ it('says why a mixed body reads its file parts as strings', function (): void {
 it('does not read a file part that states another type as one', function (): void {
     [$rules] = filePartRules(new Schema(types: [SchemaType::Integer], isFilePart: true));
 
-    expect($rules['avatar'])->toBe(['required', 'integer']);
+    expect($rules['avatar'])->toBe(['required', 'integer', 'numeric']);
 });
 
 it('keeps format: byte a string', function (): void {
@@ -4474,12 +4474,12 @@ it('keys a query name PHP rewrites by the key PHP delivers', function (string $n
         expect(implode("\n", $set->findings))->toContain($finding);
     }
 })->with([
-    'a bracketed name' => ['page[size]', new Schema(types: [SchemaType::Integer]), ['page.size' => ['required', 'integer']], 'page', null],
-    'three levels' => ['filter[created][gte]', new Schema(types: [SchemaType::Integer]), ['filter.created.gte' => ['required', 'integer']], 'filter', null],
-    'a dot' => ['user.name', new Schema(types: [SchemaType::Integer]), ['user_name' => ['required', 'integer']], 'user_name', null],
-    'a space' => ['a b', new Schema(types: [SchemaType::Integer]), ['a_b' => ['required', 'integer']], 'a_b', null],
-    'a dot inside the brackets, which PHP keeps' => ['page[a.b]', new Schema(types: [SchemaType::Integer]), ['page.a\.b' => ['required', 'integer']], 'page', null],
-    'a leading space, which PHP drops' => [' a', new Schema(types: [SchemaType::Integer]), ['a' => ['required', 'integer']], 'a', null],
+    'a bracketed name' => ['page[size]', new Schema(types: [SchemaType::Integer]), ['page.size' => ['required', 'integer', 'numeric']], 'page', null],
+    'three levels' => ['filter[created][gte]', new Schema(types: [SchemaType::Integer]), ['filter.created.gte' => ['required', 'integer', 'numeric']], 'filter', null],
+    'a dot' => ['user.name', new Schema(types: [SchemaType::Integer]), ['user_name' => ['required', 'integer', 'numeric']], 'user_name', null],
+    'a space' => ['a b', new Schema(types: [SchemaType::Integer]), ['a_b' => ['required', 'integer', 'numeric']], 'a_b', null],
+    'a dot inside the brackets, which PHP keeps' => ['page[a.b]', new Schema(types: [SchemaType::Integer]), ['page.a\.b' => ['required', 'integer', 'numeric']], 'page', null],
+    'a leading space, which PHP drops' => [' a', new Schema(types: [SchemaType::Integer]), ['a' => ['required', 'integer', 'numeric']], 'a', null],
     'an array, as presence only' => ['filter[ids]', new Schema(types: [SchemaType::Array]), ['filter.ids' => ['present']], 'filter', '`filter[ids]` is a `query` parameter typed `array`', ['type' => ['`filter[ids]`']]],
     // The finding hands over code to read the value, so it names the key PHP delivers (`filter.active`) and never the
     // contract's name, which finds nothing in the query bag.
@@ -4503,9 +4503,9 @@ it('reads each query key once however many rewritten names share it', function (
 
     expect($set->queryKeys)->toBe(['page', 'limit'])
         ->and($set->rules)->toBe([
-            'page.size' => ['sometimes', 'integer'],
-            'page.number' => ['sometimes', 'integer'],
-            'limit' => ['sometimes', 'integer'],
+            'page.size' => ['sometimes', 'integer', 'numeric'],
+            'page.number' => ['sometimes', 'integer', 'numeric'],
+            'limit' => ['sometimes', 'integer', 'numeric'],
         ]);
 });
 
@@ -4520,7 +4520,7 @@ it('keeps the rule of rewritten query names that are not on one path', function 
         ],
     ), new RuleSetOptions);
 
-    expect($set->rules)->toBe(['filter.a' => ['sometimes', 'integer'], 'filter.ab.c' => ['sometimes', 'integer']])
+    expect($set->rules)->toBe(['filter.a' => ['sometimes', 'integer', 'numeric'], 'filter.ab.c' => ['sometimes', 'integer', 'numeric']])
         ->and($set->queryKeys)->toBe(['filter'])
         ->and($set->findings)->toBe([]);
 });
@@ -4537,7 +4537,7 @@ it('keeps reporting a query name PHP appends to or delivers under no name', func
         ],
     ), new RuleSetOptions);
 
-    expect($set->rules)->toBe(['limit' => ['sometimes', 'integer']])
+    expect($set->rules)->toBe(['limit' => ['sometimes', 'integer', 'numeric']])
         ->and($set->queryKeys)->toBe(['limit'])
         ->and($set->unenforced)->toBe(['required' => ['`'.$name.'`'], 'type' => ['`'.$name.'`']])
         ->and(implode("\n", $set->findings))->toContain('`'.$name.'`')
@@ -4618,7 +4618,7 @@ it('gives no rule to either of two query names PHP delivers under one key', func
         )),
     ), new RuleSetOptions);
 
-    expect($set->rules)->toBe(array_fill_keys([...$rules, 'limit'], ['required', 'integer']))
+    expect($set->rules)->toBe(array_fill_keys([...$rules, 'limit'], ['required', 'integer', 'numeric']))
         ->and($set->whenNotArray)->toBe([])
         ->and($set->queryKeys)->toBe($queryKeys)
         ->and($set->unenforced['required'] ?? [])->toBe($lost);
@@ -4688,7 +4688,7 @@ it('leaves a query name typed array without a shape check', function (): void {
         ],
     ), new RuleSetOptions);
 
-    expect($set->rules)->toBe(['filter.ids' => ['present'], 'filter.ids.0' => ['required', 'integer']])
+    expect($set->rules)->toBe(['filter.ids' => ['present'], 'filter.ids.0' => ['required', 'integer', 'numeric']])
         ->and($set->whenNotArray)->toBe([]);
 });
 
@@ -4976,7 +4976,7 @@ it('keys the rules of a top-level body name PHP rewrites by the name a form deli
     expect($set->rules)->toBe([
         'user_name' => ['present', 'string'],
         'a_b' => ['present', 'string'],
-        'page.size' => ['sometimes', 'integer'],
+        'page.size' => ['sometimes', 'integer', 'numeric'],
         'plain' => ['present', 'string'],
         'address' => ['sometimes', 'array'],
         'address.a\.b' => ['sometimes', 'string'],
@@ -5066,7 +5066,7 @@ it('keeps a bracketed name delivered below a declared top-level name, and the na
         ['plain'],
     )]), new RuleSetOptions);
 
-    expect($set->rules)->toBe(['page' => ['sometimes', 'string'], 'page.size' => ['sometimes', 'integer'], 'plain' => ['present', 'string']])
+    expect($set->rules)->toBe(['page' => ['sometimes', 'string'], 'page.size' => ['sometimes', 'integer', 'numeric'], 'plain' => ['present', 'string']])
         ->and($set->whenNotArray)->toBe(['page' => ['page']])
         ->and($set->uncheckedNames)->toBe([])
         // Nothing is left unenforced, so `spec:build` has nothing to warn about.
@@ -5143,7 +5143,7 @@ it('does not let a wildcard name shape a plain name outside a body read only as 
     expect($mixed->rules)->toEqual(['page' => ['sometimes', new WholeNumber(acceptsText: true), 'numeric']])
         ->and($mixed->whenNotArray)->toBe([])
         ->and($mixed->formPaths)->toBe([])
-        ->and($beside->rules)->toBe(['page' => ['sometimes', 'integer']])
+        ->and($beside->rules)->toBe(['page' => ['sometimes', 'integer', 'numeric']])
         ->and($beside->whenNotArray)->toBe([]);
 });
 
@@ -5162,7 +5162,7 @@ it('keeps the rule of a plain form name whose presence is asked for beside a wil
 })->with([
     'a required name' => [
         objectSchema(['page' => new Schema(types: [SchemaType::Integer]), 'page[*]' => new Schema(types: [SchemaType::Integer])], ['page']),
-        ['page' => ['required', 'integer']],
+        ['page' => ['required', 'integer', 'numeric']],
     ],
     'a dependent name' => [
         new Schema(
@@ -5170,7 +5170,7 @@ it('keeps the rule of a plain form name whose presence is asked for beside a wil
             properties: ['page' => new Schema(types: [SchemaType::Integer]), 'other' => new Schema(types: [SchemaType::String]), 'page[*]' => new Schema(types: [SchemaType::Integer])],
             dependentRequired: ['other' => ['page']],
         ),
-        ['page' => ['present_with:other', 'integer'], 'other' => ['sometimes', 'string']],
+        ['page' => ['present_with:other', 'integer', 'numeric'], 'other' => ['sometimes', 'string']],
     ],
 ]);
 
@@ -5183,7 +5183,7 @@ it('keeps the rule of a required plain form name beside a wildcard name in a bod
         bodyRequired: false,
     ), new RuleSetOptions);
 
-    expect($set->rules['page'])->toBe(['present_with:other', 'integer'])
+    expect($set->rules['page'])->toBe(['present_with:other', 'integer', 'numeric'])
         ->and($set->whenNotArray)->toBe([])
         ->and($set->stricter)->toHaveCount(1);
 });
@@ -5200,7 +5200,7 @@ it('shapes a plain form name the schema requires beside a wildcard name in a PAT
         )],
     ), new RuleSetOptions);
 
-    expect($set->rules)->toBe(['page' => ['sometimes', 'integer'], 'other' => ['sometimes', 'string']])
+    expect($set->rules)->toBe(['page' => ['sometimes', 'integer', 'numeric'], 'other' => ['sometimes', 'string']])
         ->and($set->whenNotArray)->toBe(['page' => ['page']])
         ->and($set->dropsArray)->toBe(['page'])
         ->and($set->stricter)->toBe([])
@@ -5217,7 +5217,7 @@ it('keeps the rule of a plain form name a dependentRequired asks for beside a wi
         )],
     ), new RuleSetOptions);
 
-    expect($set->rules['page'])->toBe(['present_with:other', 'integer'])
+    expect($set->rules['page'])->toBe(['present_with:other', 'integer', 'numeric'])
         ->and($set->whenNotArray)->toBe([])
         ->and($set->stricter)->toHaveCount(1);
 });
@@ -5232,7 +5232,7 @@ it('does not say an array stands in for a name a PATCH does not require', functi
         )],
     ), new RuleSetOptions);
 
-    expect($set->rules['page'])->toBe(['sometimes', 'integer'])
+    expect($set->rules['page'])->toBe(['sometimes', 'integer', 'numeric'])
         ->and($set->uncheckedNames)->toBe([]);
 });
 
@@ -5263,7 +5263,7 @@ it('keeps the rule of a name below two names that arrive under one key, and give
         'user_name[x]' => new Schema(types: [SchemaType::Integer]),
     ])]), new RuleSetOptions);
 
-    expect($set->rules)->toBe(['user_name.x' => ['sometimes', 'integer']])
+    expect($set->rules)->toBe(['user_name.x' => ['sometimes', 'integer', 'numeric']])
         ->and($set->whenNotArray)->toBe([])
         ->and($set->scalarNames)->toBe(['user_name'])
         ->and(array_keys($set->uncheckedNames))->toBe(['user.name', 'user_name'])
@@ -5283,7 +5283,7 @@ it('says a required plain form name is stood in for by the names nested under it
         ['page' => new Schema(types: [SchemaType::Integer]), 'page[size]' => new Schema(types: [SchemaType::Integer])],
     )]), new RuleSetOptions);
 
-    expect($set->rules['page'])->toBe(['required', 'integer'])
+    expect($set->rules['page'])->toBe(['required', 'integer', 'numeric'])
         ->and(array_keys($set->uncheckedNames))->toBe(['page'])
         ->and($set->uncheckedNames['page'])->toContain('the array a form builds for the names nested under it')
         ->and($set->scalarNames)->toBe(['page'])
@@ -5302,8 +5302,8 @@ it('names the delivered key of the name below a shaped one in an optional body',
         bodyRequired: false,
     ), new RuleSetOptions);
 
-    expect($set->rules['page'])->toBe(['present_with:page.size,other', 'integer'])
-        ->and($set->rules['page.size'])->toBe(['present_with:page,other', 'integer']);
+    expect($set->rules['page'])->toBe(['present_with:page.size,other', 'integer', 'numeric'])
+        ->and($set->rules['page.size'])->toBe(['present_with:page,other', 'integer', 'numeric']);
 });
 
 // `dependentRequired: {page: [other]}` gives `other` `present_with:page`, and a form that sends only `page[size]` delivers
@@ -5501,7 +5501,7 @@ it('lets two bracketed names share the top-level key they are delivered below', 
         ['page[size]' => new Schema(types: [SchemaType::Integer]), 'page[number]' => new Schema(types: [SchemaType::Integer])],
     )]), new RuleSetOptions);
 
-    expect($set->rules)->toBe(['page.size' => ['sometimes', 'integer'], 'page.number' => ['sometimes', 'integer']]);
+    expect($set->rules)->toBe(['page.size' => ['sometimes', 'integer', 'numeric'], 'page.number' => ['sometimes', 'integer', 'numeric']]);
 });
 
 it('keeps the rule of a name PHP does not rewrite beside one it does', function (): void {
@@ -5509,7 +5509,7 @@ it('keeps the rule of a name PHP does not rewrite beside one it does', function 
         ['user.name' => new Schema(types: [SchemaType::String]), 'user_id' => new Schema(types: [SchemaType::Integer])],
     )]), new RuleSetOptions);
 
-    expect($set->rules)->toBe(['user_name' => ['sometimes', 'string'], 'user_id' => ['sometimes', 'integer']]);
+    expect($set->rules)->toBe(['user_name' => ['sometimes', 'string'], 'user_id' => ['sometimes', 'integer', 'numeric']]);
 });
 
 // An optional body asks for `plain` when any other key is sent, and a form sends `user.name` as
@@ -5671,7 +5671,7 @@ it('closes the level a shaped name is delivered at through its array branch in a
         additionalProperties: false,
     )]), new RuleSetOptions);
 
-    expect($set->rules)->toBe(['page' => ['sometimes', 'integer'], 'page.size' => ['sometimes', 'integer']])
+    expect($set->rules)->toBe(['page' => ['sometimes', 'integer', 'numeric'], 'page.size' => ['sometimes', 'integer', 'numeric']])
         ->and($set->whenNotArray)->toBe(['page' => ['page']])
         ->and($set->arrayKeys)->toBe(['page' => ['size']])
         ->and($set->dropsArray)->toBe([])
@@ -5723,7 +5723,7 @@ it('keeps the plain rule of a name beside only a star name in a closed body, wit
     )]), new RuleSetOptions);
     $open = RuleSetBuilder::for(operationWithInput(content: ['multipart/form-data' => new Schema(types: [SchemaType::Object], properties: $properties)]), new RuleSetOptions);
 
-    expect($closed->rules)->toBe(['page' => ['sometimes', 'integer']])
+    expect($closed->rules)->toBe(['page' => ['sometimes', 'integer', 'numeric']])
         ->and($closed->whenNotArray)->toBe([])
         ->and($closed->scalarNames)->toBe([])
         ->and(implode("\n", $closed->findings))->toContain('Judging `page` by shape would leave the level below it open')
@@ -5822,9 +5822,9 @@ it('closes every level above a shaped name, the level it is delivered at through
     // `toEqual`: the closing rule is written after the rules of the names themselves.
     expect($set->rules)->toEqual([
         'filter' => ['sometimes', 'array:a,c'],
-        'filter.a' => ['sometimes', 'integer'],
-        'filter.a.b' => ['sometimes', 'integer'],
-        'filter.c' => ['sometimes', 'integer'],
+        'filter.a' => ['sometimes', 'integer', 'numeric'],
+        'filter.a.b' => ['sometimes', 'integer', 'numeric'],
+        'filter.c' => ['sometimes', 'integer', 'numeric'],
     ])
         ->and($set->whenNotArray)->toBe(['filter.a' => ['filter', 'a']])
         ->and($set->arrayKeys)->toBe(['filter.a' => ['b']])
@@ -5969,17 +5969,17 @@ it('judges a name typed object and the names a form nests under it', function (a
         'a nested object, closed body' => [
             ['x[b]' => $object, 'x[b][c]' => $integer],
             true,
-            ['x.b' => ['sometimes', 'array'], 'x.b.c' => ['sometimes', 'integer'], 'x' => ['sometimes', 'array:b']],
+            ['x.b' => ['sometimes', 'array'], 'x.b.c' => ['sometimes', 'integer', 'numeric'], 'x' => ['sometimes', 'array:b']],
         ],
         'a nested object, open body' => [
             ['x[b]' => $object, 'x[b][c]' => $integer],
             false,
-            ['x.b' => ['sometimes', 'array'], 'x.b.c' => ['sometimes', 'integer']],
+            ['x.b' => ['sometimes', 'array'], 'x.b.c' => ['sometimes', 'integer', 'numeric']],
         ],
         'at the top level, closed body' => [
             ['p' => $object, 'p[s]' => $integer],
             true,
-            ['p' => ['sometimes', 'array'], 'p.s' => ['sometimes', 'integer']],
+            ['p' => ['sometimes', 'array'], 'p.s' => ['sometimes', 'integer', 'numeric']],
         ],
     ];
 });
@@ -5996,7 +5996,7 @@ it('closes the level of a closed object to its properties and the keys of the na
     )]), new RuleSetOptions);
 
     expect($set->rules['x.b'])->toBe(['sometimes', 'array:d,c'])
-        ->and($set->rules['x.b.c'])->toBe(['sometimes', 'integer']);
+        ->and($set->rules['x.b.c'])->toBe(['sometimes', 'integer', 'numeric']);
 })->with(['an open body' => false, 'a closed body' => true]);
 
 // A `*` key and an appended key are keys the key check of a closed object cannot name (Laravel hides a `*` in a data key behind
@@ -6015,7 +6015,7 @@ it('keeps the level of a closed object open when a name below it is a * name or 
     )]), new RuleSetOptions);
 
     expect($set->rules['p'])->toBe(['sometimes', 'array'])
-        ->and($set->rules['p.s'])->toBe(['sometimes', 'integer'])
+        ->and($set->rules['p.s'])->toBe(['sometimes', 'integer', 'numeric'])
         ->and($set->unenforced['additionalProperties'])->toContain('`p`')
         ->and(implode("\n", $set->findings))
         ->toContain('`p` forbids undeclared keys, but a form delivers `'.$below.'` at a key of it that Laravel cannot name in `array:`');
@@ -6200,7 +6200,7 @@ it('keeps the rule of a name below an object that collides with another name, in
         properties: ['x[b]' => $object, 'x[b]y' => $object, 'x[b][c]' => $integer],
     )]), new RuleSetOptions);
 
-    expect($pair->rules['x.b.c'])->toBe(['sometimes', 'integer'])
+    expect($pair->rules['x.b.c'])->toBe(['sometimes', 'integer', 'numeric'])
         ->and(array_keys($pair->uncheckedNames))->toBe(['x[b]', 'x[b]y']);
 
     foreach ([['x[b][c]', 'x[b]', 'x'], ['x', 'x[b]', 'x[b][c]']] as $order) {

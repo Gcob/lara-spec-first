@@ -87,7 +87,7 @@ walked under `<key>.*`, and `uniqueItems` goes through the same rule as anywhere
 
 ```php
 'filter.ids' => ['sometimes', 'array', 'list', 'min:1', 'max:3'],
-'filter.ids.*' => ['integer', 'distinct'],
+'filter.ids.*' => ['integer', 'numeric', 'distinct'],
 ```
 
 - **A plain string where the list belongs is refused**: `?filter[ids]=1` and `?filter[ids]=1,2` answer `422` on
