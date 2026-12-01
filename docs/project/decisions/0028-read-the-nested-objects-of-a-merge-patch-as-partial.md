@@ -176,7 +176,8 @@ nested object of `application/json`. JSON Patch stays unread.
   rule set holds it to a list it may leave out, on every method for a nested object, and on a `POST`, a `PUT` or a
   `PATCH` under `as_written` for the top-level list.
 - **A request that answered `422` now answers `200`:** a merge patch whose nested object leaves out a name the schema
-  requires, outside an array. The CHANGELOG lists it with the breaking changes.
+  requires, outside an array. It is not a breaking change against the last release, since `0.2.0` let a merge patch body
+  through unchecked.
 - **A generated input DTO changes on the next `spec:build`:** a merge patch's nested objects take partial types, and a
   partial type shared by a merge patch and a `PATCH` or an optional body takes partial nested types for both, so a
   nested property of it may be `Optional` for that `PATCH` or optional body.

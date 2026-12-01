@@ -914,7 +914,8 @@ the nested objects.
 **A nested object reads its list as empty, outside an array.** An object in an array's items is a whole value, since RFC
 7396 replaces an array, and keeps its list, and so does every object below it. A map's value object and each level of a
 recursion are merged like any object. A query string is never merged into anything, so a `deepObject` parameter beside a
-merge patch keeps its list. Each such object says so in the generated file, one sentence naming its names.
+merge patch keeps its list. Each such object that requires names says so in the generated file, one sentence naming
+them.
 
 One thing stays stricter than the contract, and the generated file and `spec:doctor` count it:
 
