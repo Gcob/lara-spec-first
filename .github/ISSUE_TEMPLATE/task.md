@@ -47,6 +47,10 @@ Settled decisions only, each with its reason. A boundary is one too: what this c
 do, and the card that does it. A question still open does not go here, it keeps the card out
 of Todo. Delete this section when the card settled nothing.
 
+Every card, whatever it touches, says what stops working: whether every contract that builds
+today still builds, and whether code written against today's generated files, the docs' own
+examples included, still loads.
+
 Boundaries worth writing down when the card touches them:
 - Request channels: which of JSON, form-encoded, multipart and query string the card covers,
   and what PHP and Laravel do to each before a rule sees the input (renamed keys, empty body).
@@ -54,6 +58,12 @@ Boundaries worth writing down when the card touches them:
   mean something different in each.
 - Framework version: a new framework rule says the Laravel version it needs, since an older
   one may ignore it without a word.
+- Encoding: a generated value Laravel encodes says which paths Laravel takes with it
+  (`response()`, a collection, a paginator) and which method each one calls, since Laravel
+  may not call the one the card wrote.
+- Answers beside a generated type: a generated return type says what else a child may return
+  in its place, Laravel's own answers included (`noContent()`, a redirect), since a type that
+  refuses them refuses the Laravel way.
 -->
 
 -

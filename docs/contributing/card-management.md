@@ -67,8 +67,8 @@ shippable.
 
 **A lot exists from the day the phase is planned, as a [card of its own](#a-lot-has-a-card-of-its-own) sitting in
 `Backlog`. The cards inside it are written just before that lot opens.** This file leans on the rule twice already, once
-to defer [#40](https://github.com/Gcob/lara-spec-first/issues/40)'s split and once to explain a card with no `Lot`, so
-it is worth stating as a rule rather than leaving as an excuse.
+to defer [#40](https://github.com/Gcob/lara-spec-first/issues/40)'s split until Lot 2 opened and once to explain a card
+with no `Lot`, so it is worth stating as a rule rather than leaving as an excuse.
 
 The reason is that a card written six months early is written against a tree, a design and a set of decisions that have
 all moved by the time somebody picks it up. Lot 0 paid for that in full: its cards were written in one sitting before
@@ -89,7 +89,7 @@ cut, against decisions that hold today rather than the day the phase was planned
 rewritten is a specification nobody wrote, and it gets discovered mid-flight, which is exactly what Lot 0 cost. Deleting
 a sketch is the opposite overreaction: the intention it records is worth keeping.
 [#40](https://github.com/Gcob/lara-spec-first/issues/40) is the standing example, known to be a lot rather than a card,
-and split when Lot 2 opens rather than today.
+and split when Lot 2 opened rather than the day it was known.
 
 ![A lot card, a card's way from sketch to merge, and the edge running back from a finished lot to the next lot's rewrite](../diagrams/card-lifecycle.svg)
 
@@ -331,9 +331,11 @@ Named with the cards that produced them, so that the lesson is checkable rather 
 to ship without it.
 
 **A card that carries a decision, a reusable mechanism and an emitter at once is a lot.**
-[#40](https://github.com/Gcob/lara-spec-first/issues/40) carries the `overrides.scan` naming and recursion decision, the
-`extends`-based override discovery, and the factory emitter. Its split happens when Lot 2 opens rather than now: it
-blocks nothing today, and rewriting a card before its lot is cut is the same guessing this file exists to stop.
+[#40](https://github.com/Gcob/lara-spec-first/issues/40) carried the `overrides.scan` naming and recursion decision, the
+`extends`-based override discovery, and the factory emitter. Its split waited for Lot 2 to open, since it blocked
+nothing and rewriting a card before its lot is cut is the same guessing this file exists to stop. Lot 2 split it: the
+override discovery and the `overrides.scan` decision went to [#163](https://github.com/Gcob/lara-spec-first/issues/163),
+and #40 kept the factory emitter.
 
 **A card whose `Done when` names a file instead of a result cannot be verified by anybody who did not write it.**
 [#70](https://github.com/Gcob/lara-spec-first/issues/70) wrote
@@ -420,6 +422,100 @@ bug, where hand-written expectations would have encoded the bug.
 [#118](https://github.com/Gcob/lara-spec-first/issues/118) is the version axis of
 [#90](https://github.com/Gcob/lara-spec-first/issues/90) again.
 
+**A decision settled before its lot opened held all the way through it.**
+[#38](https://github.com/Gcob/lara-spec-first/issues/38) declined `spatie/laravel-data` in September
+([#89](https://github.com/Gcob/lara-spec-first/pull/89)), before any card of Lot 2 was cut, and no card of the lot had
+to reopen it: a response DTO is a `final readonly` class that extends nothing, with this package's own `Optional`. When
+[#39](https://github.com/Gcob/lara-spec-first/issues/39) had to change how its DTO is encoded (below), the fix was one
+interface removed from a class the package generates. A choice that is expensive to reverse once generated code ships,
+as a dependency for every DTO was, is a `Decision` card settled before the lot that leans on it opens.
+
+**A card that says "as on the request side" mirrors the request side as it was the day the card was written.**
+[#39](https://github.com/Gcob/lara-spec-first/issues/39) said a response object with no `properties` gets an empty DTO
+with a finding, as on the request side. By the time it started,
+[#109](https://github.com/Gcob/lara-spec-first/issues/109) had changed the request side to carry such an object whole,
+and the card was rewritten before the work, by
+[the check against the tree this file asks for](#a-todo-card-has-nothing-left-open). A card that mirrors other code
+cites that code as [a permalink](#a-card-cites-a-file-as-a-permalink), so the check at the start sees whether it moved.
+
+**Laravel does not always encode a value through the method the card wrote, so a card names the paths Laravel takes with
+it.** [#39](https://github.com/Gcob/lara-spec-first/issues/39)
+([#176](https://github.com/Gcob/lara-spec-first/pull/176)) made a response DTO `Arrayable` and `JsonSerializable`, and
+its `jsonSerialize()` writes an empty map, or an object whose optional properties are all absent, as `{}`. Laravel calls
+`toArray()` on an `Arrayable` before it encodes, in `response($dto, 201)`, in a paginator and in
+`Collection::toArray()`, so on those paths the DTO went out as `[]` where the contract says object. Review caught it
+before the merge. A response DTO is now `JsonSerializable` only, as Laravel's own `JsonResource` is, with a test on each
+of those paths.
+
+**A card that starts reading a part of the contract can stop a build that passed.**
+[#39](https://github.com/Gcob/lara-spec-first/issues/39) read every response schema to write its DTO, and took over the
+request side's refusals with it: two schemas deriving one class name, two keys deriving one property, `allOf` branches
+that disagree. A contract that built on 0.2.0 could then stop building, routes and requests included, for a type no
+generated code read yet, though the same card gave a status with two JSON schemas no DTO precisely because that contract
+built. [#178](https://github.com/Gcob/lara-spec-first/issues/178)
+([#189](https://github.com/Gcob/lara-spec-first/pull/189)) replaced those refusals for a response: the schema gets no
+DTO, the build goes on, and the generated file says why. A card now says whether every contract that builds today still
+builds.
+
+**Which schema keeps a contested name is decided by a rule, never by which one the build reaches first.**
+[#178](https://github.com/Gcob/lara-spec-first/issues/178) lets an inline name give way to a component's, a response
+give way to a request, and two components claiming one name both give way. Its test asks for the same files whichever
+order the operations come in, and a test holds a fixture of thirty operations, one per case, to byte-identical `Data/`
+and `Controllers/` folders in that order and in reverse: reordering is the cheapest exact oracle for a rule like this
+one, as an equivalent spelling was for [#118](https://github.com/Gcob/lara-spec-first/issues/118). Reordering can still
+move docblock lines, never a class: a shared class lists its readers in document order on purpose, and a class two
+inline schemas share by shape names only the first of them in its provenance
+([#184](https://github.com/Gcob/lara-spec-first/issues/184)). Two more corners found on the way are filed rather than
+fixed. Two class names that differ only in case are one class to PHP and one file on a case-insensitive file system
+([#182](https://github.com/Gcob/lara-spec-first/issues/182)), on both sides and before the card. And a schema below one
+that gave way still claims its name, so a finding can name a class no file defines
+([#191](https://github.com/Gcob/lara-spec-first/issues/191)), a corner of the rule itself.
+
+**A check that leaves part of its work out says so where it reports, or a clean run lies.**
+[#164](https://github.com/Gcob/lara-spec-first/issues/164) ([#193](https://github.com/Gcob/lara-spec-first/pull/193))
+has `spec:doctor` read the response findings from the build plan, and one unrelated request refusal anywhere in the
+document leaves no plan. Every response finding was then left out, while `Support findings` could still print `clean`.
+The card had `Routing outcome` explain the refusal, but the doctor's own rule is that a section printing `clean` because
+it never ran is a defect. `Support findings` now carries a note saying the response half was not read, in text and in
+`--json`. A card that leaves part of a check out names the line of output that says so.
+
+**Typing a method that users override breaks every override, the ones the docs told people to write included.**
+[#165](https://github.com/Gcob/lara-spec-first/issues/165) ([#200](https://github.com/Gcob/lara-spec-first/pull/200))
+typed `routeAction` with the operation's response DTO, and PHP refuses an override whose return type is wider, so a
+custom controller fails to load until it declares its parent's type. The card had `spec:build` name a child declaring
+`mixed` or nothing under a typed parent. `: array`, which [`controllers.md`](../guide/controllers.md) used to recommend,
+went unnamed, and a test asserted that silence. Review caught it before the merge. The warning now names every return
+type PHP refuses that it can judge without loading a class, measured against PHP on 11 parents and 31 children, and that
+closed [#199](https://github.com/Gcob/lara-spec-first/issues/199) as well: a child with no return type under `mixed`,
+silent since the warning shipped. A card that changes a type users implement lists what the docs told them to write, and
+tests its check against the language rather than against its own list.
+
+**A promise about what passes at run time holds only for what the return type lets through.**
+[#165](https://github.com/Gcob/lara-spec-first/issues/165)'s card said any Symfony response a child returns passes to
+Laravel untouched. With `JsonResponse` as the only response in the union, Laravel's `response()->noContent()`, an
+`Illuminate\Http\Response`, would have been a `TypeError`. That was caught before the code: the type admits Symfony's
+`Response` where the contract declares an answer that is not JSON (no body, a non-JSON media type, a `3XX`). The
+changelog's "a `Model` passes to Laravel untouched" met the same limit, and was found by reading the release notes
+against their tests before 0.3.0: it holds inside `callAction()`, but a `Model` reaches it only where `routeAction` is
+`mixed`, and every test of it used an operation with no DTO. A sentence that promises a behavior is tested on the shape
+it names.
+
+**A lot closes when its cards on the closing release's milestone are merged, and a card with no milestone, or a later
+one, keeps its `Lot` without holding it.** Lot 2 was cut as "Response DTOs and their factories". It split
+[#40](https://github.com/Gcob/lara-spec-first/issues/40) when it opened, as this file said it would: finding an override
+and wiring it into generated code went to [#163](https://github.com/Gcob/lara-spec-first/issues/163), and #40 kept the
+factory emitter, with its design written on the card. 0.3.0 was then planned without #40, which carries no milestone and
+so is planned for nothing yet ([no milestone means not planned](#no-milestone-means-not-planned)); it has left the lot,
+and Lot 2 closes on the response DTOs, the doctor's response findings and the typed `routeAction`. Two cards filed out
+of the lot's work carried 0.3.0 and held the lot until they merged
+([#178](https://github.com/Gcob/lara-spec-first/issues/178),
+[#199](https://github.com/Gcob/lara-spec-first/issues/199)). Four others, edge cases not planned for 0.3.0
+([#177](https://github.com/Gcob/lara-spec-first/issues/177), #182, #184, #191), keep `Lot 2` as a trace of where they
+came from, and the lot closes without them. [The release's first step](./releasing.md#before-the-tag) says the same.
+When #40 ships is decided with the other open cards when the next minor is planned; until then the factory half of
+[`response-dtos.md`](../guide/code-generation/response-dtos.md) stays a design, and its open question on finding an
+override names #163.
+
 ## The template, and what each kind of card drops
 
 **The template lives in the
@@ -452,6 +548,15 @@ on [#35](https://github.com/Gcob/lara-spec-first/issues/35), [#90](https://githu
 [#118](https://github.com/Gcob/lara-spec-first/issues/118). `Why` now asks a card filed from review that reports a bug
 to say how to reproduce it, or that it has no reproduction yet, since
 [#108](https://github.com/Gcob/lara-spec-first/issues/108) was filed on a review's reasoning and the bug was not there.
+
+**Lot 2's cards changed `Decisions` again.** It now asks every card, whatever it touches, what stops working: whether
+each contract that builds today still builds, and whether code written against today's generated files still loads, the
+docs' own examples included, since [#39](https://github.com/Gcob/lara-spec-first/issues/39) stopped builds that passed
+for a type nothing read yet, and [#165](https://github.com/Gcob/lara-spec-first/issues/165) broke the `: array` children
+`controllers.md` had recommended. And it adds two boundaries for the cards that touch them: a generated value Laravel
+encodes names the paths Laravel takes with it and the method each one calls, since #39's response DTO went out through
+`toArray()` rather than the `jsonSerialize()` it wrote; and a generated return type says what else a child may return in
+its place, Laravel's own answers included, since #165's first return type would have refused `noContent()`.
 
 **A card carries only the delta.** Repeating the general definition of done on thirty cards is how it stops being read.
 `Ready when` replaces a ceremonial definition of ready: it holds card numbers, and it is deleted outright rather than
