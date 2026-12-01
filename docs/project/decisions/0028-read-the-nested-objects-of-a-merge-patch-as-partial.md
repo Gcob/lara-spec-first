@@ -38,7 +38,8 @@ tags: [decisions, code-generation, openapi]
 > - It replaces the passage of [ADR 0026](./0026-read-a-patch-body-by-its-media-type-then-the-app.md) on a nested
 >   object. ADR 0026 keeps its wording.
 
-**Status:** Accepted · **Card:** [#254](https://github.com/Gcob/lara-spec-first/issues/254)
+**Status:** Accepted · **Card:** [#254](https://github.com/Gcob/lara-spec-first/issues/254) · **Pull request:**
+[#262](https://github.com/Gcob/lara-spec-first/pull/262)
 
 ## Context
 
