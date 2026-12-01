@@ -903,20 +903,29 @@ sentence about the optional fields keeping their stored value, since a merge pat
 
 **A JSON merge patch is partial by its media type, whatever the method.** RFC 7396 defines the document, not the method,
 and a document that leaves a key out leaves it as it is, so a body sent as `application/merge-patch+json` has every
-top-level property `sometimes`, on a `POST` or a `PUT` as on a `PATCH`, and `dto()` returns the
-[partial type](#a-partial-update-takes-the-partial-type). A value that is sent is judged as the schema says: `null` for
-a property the schema does not allow it for is refused, though RFC 7396 reads `null` as removing the key. Two things
-stay stricter than the contract, and the generated file and `spec:doctor` count both:
+top-level property `sometimes`, on a `POST` or a `PUT` as on a `PATCH`, and a nested object outside an array asks for
+none of the names it requires either, since RFC 7396 merges it into the stored one. `dto()` returns the
+[partial type](#a-partial-update-takes-the-partial-type), whose nested objects are partial too. A value that is sent is
+judged as the schema says: `null` for a property the schema does not allow it for is refused, though RFC 7396 reads
+`null` as removing the key.
+[ADR 0028](../../project/decisions/0028-read-the-nested-objects-of-a-merge-patch-as-partial.md) holds the reasoning for
+the nested objects.
 
-- **A nested object keeps its required list.** RFC 7396 merges `address` into the stored object, so a client may send it
-  without `city`, but the request asks for the names the schema requires of it. An object inside an array's items is a
-  whole value and is not counted, and neither is the nested object of an `application/json` `PATCH`, which is the app's
-  own reading.
+**A nested object reads its list as empty, outside an array.** An object in an array's items is a whole value, since RFC
+7396 replaces an array, and keeps its list, and so does every object below it. A map's value object and each level of a
+recursion are merged like any object. A query string is never merged into anything, so a `deepObject` parameter beside a
+merge patch keeps its list. Each such object that requires names says so in the generated file, one sentence naming
+them.
+
+One thing stays stricter than the contract, and the generated file and `spec:doctor` count it:
+
 - **A merge patch declared beside a media type read as written is held to the full list.** Beside `application/json` on
   a `POST` or a `PUT`, or on a `PATCH` under `requests.patch` set to `as_written`, one rule set reads the list one way,
-  so the merge patch that leaves out a required name answers `422`. Declare the merge patch alone to read it as a
-  partial document. Beside a media type that reads the list as empty (`application/json` on a `PATCH` under `partial`),
-  both are partial.
+  so the merge patch that leaves out a required name answers `422`. A nested object keeps its list on every method,
+  since `application/json` and a form read it as written, and it is counted the same way; on a `PATCH` under `partial`
+  only the top-level list is empty for both. Declare the merge patch alone to read it as a partial document, nested
+  objects included. Beside a media type that reads the top-level list as empty (`application/json` on a `PATCH` under
+  `partial`), both are partial there.
 
 **A `readOnly` property is never asked for, whatever the list says.** OpenAPI 3.0 reads `required` on a `readOnly`
 property as a promise about responses, so `POST /users` without an `id` is valid. 3.1 dropped that sentence and defers
@@ -1193,16 +1202,17 @@ finding is information, and so is an empty bracketed property of an open `deepOb
 property is not recorded, dropped or not: the request does what the contract says there, since `required` takes effect
 on the response only, so the generated file says it in a finding, which the build does not count in its warning, and the
 doctor has nothing to report. Nor is the `required` of a top-level name of a partial body (a `PATCH`, or a merge patch),
-which asks for none. Every finding of a rule set is exactly one of four kinds, and the record says which: a gap, which
-always has an entry (a keyword and the field it applies to), information, a fault in the document, or a finding that
-says the request is stricter than the contract. A gap is usually a constraint the request leaves out; it is also a
-stricter reading that has no Laravel-level reason, such as the required names of a nested merge patch object or of an
-object a form only nests other names under, which the record keeps under `stricterRequired` so the doctor says the
-request asks for too much, not too little. A stricter finding whose reason is in Laravel (a recursion cut at its depth,
-for one) is not counted. The build counts a request in its warning when its rule set holds a gap or a fault, and the
-doctor reports those same entries, so a request the build counts is always one the doctor reports. The `Ignored`
-keywords are not in a rule set at all, since nothing reads them, and the reading collects them with their position
-instead. See [the doctor's Support findings](../doctor.md#what-it-checks).
+or of a name of a nested object of a merge patch read alone, which asks for none. Every finding of a rule set is exactly
+one of four kinds, and the record says which: a gap, which always has an entry (a keyword and the field it applies to),
+information, a fault in the document, or a finding that says the request is stricter than the contract. A gap is usually
+a constraint the request leaves out; it is also a stricter reading that has no Laravel-level reason, such as the names a
+merge patch is held to beside a media type that reads them as written, or the required names of an object a form only
+nests other names under, which the record keeps under `stricterRequired` so the doctor says the request asks for too
+much, not too little. A stricter finding whose reason is in Laravel (a recursion cut at its depth, for one) is not
+counted. The build counts a request in its warning when its rule set holds a gap or a fault, and the doctor reports
+those same entries, so a request the build counts is always one the doctor reports. The `Ignored` keywords are not in a
+rule set at all, since nothing reads them, and the reading collects them with their position instead. See
+[the doctor's Support findings](../doctor.md#what-it-checks).
 
 ### A JSON body keeps its types
 
@@ -1726,7 +1736,8 @@ requires. The document said the field is there. The generated type has no busine
 
 **The partial variant carries the same name with a `Partial` marker, and both types are generated for every request
 body, even when they are identical today.** A schema with an empty `required` list gets a full type and a partial type
-with the same properties, and a shape no partial update currently reads gets its partial type anyway.
+with the same properties, and a shape no partial update currently reads gets its partial type anyway. A nested object
+gets a partial type only where a merge patch reaches it, the one reading that empties its list.
 
 **Predictability is the reason, and it is the one that already has
 [the routes file written when a contract has nothing to route](./index.md#the-routes-are-one-file).** A class that
@@ -1740,6 +1751,14 @@ way every generated file explains what the build worked out about it.
 Reuse is unchanged: operations pointing at one `$ref` share its two types, and
 [an optional body](#an-optional-body-all-or-none) takes the partial one whatever its method, since there every property
 may be absent.
+
+**A merge patch's nested objects take partial types of their own.** The partial type of a body a merge patch reads is
+partial all the way down outside an array's items: `address` is `Optional|AddressPartialInputDto`, every property of it
+`Optional`, and `toArray()` holds only what was sent, at every level. Such a type exists only where a merge patch
+reaches the object. An array's items keep the full type, a map's value object takes the partial one, and a recursion
+points back at the partial class. One class serves every operation that reads it, so a partial type that a merge patch
+reaches and a `PATCH` or an optional body also reads is partial all the way down for both, and its findings name each.
+Merging what was sent into the stored resource is the controller's.
 
 ### Two directions, two types
 

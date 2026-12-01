@@ -35,7 +35,9 @@ tags: [decisions, code-generation, openapi]
 >   `Content-Type`, refusing the build over two schemas, reading JSON Patch, and a reading by method alone.
 > - `0.2.0` let a merge patch through unchecked and without a generated request. It has both now, as the CHANGELOG says.
 
-**Status:** Accepted · **Card:** [#217](https://github.com/Gcob/lara-spec-first/issues/217) · **Pull request:**
+**Status:** Accepted, except its passage on a nested object, which
+[ADR 0028](./0028-read-the-nested-objects-of-a-merge-patch-as-partial.md) replaces · **Card:**
+[#217](https://github.com/Gcob/lara-spec-first/issues/217) · **Pull request:**
 [#255](https://github.com/Gcob/lara-spec-first/pull/255)
 
 ## Context

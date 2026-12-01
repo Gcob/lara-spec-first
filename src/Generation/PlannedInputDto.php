@@ -24,6 +24,10 @@ final readonly class PlannedInputDto
      *                                  show
      * @param  list<string>  $requests  the short names of the requests whose `dto()` returns this type, parallel to
      *                                  `$readers`
+     * @param  bool  $partialNested  whether the objects this partial type holds outside a list are partial types too,
+     *                               because a JSON merge patch reads it or holds it
+     * @param  list<string>  $mergedBy  the labels of the merge patch operations that read this type as their body or
+     *                                  hold it as a nested object, in document order
      */
     public function __construct(
         public string $shortName,
@@ -34,6 +38,8 @@ final readonly class PlannedInputDto
         public string $naming,
         public array $findings,
         public array $requests = [],
+        public bool $partialNested = false,
+        public array $mergedBy = [],
     ) {}
 
     public function relativePath(): string

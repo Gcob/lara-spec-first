@@ -2195,45 +2195,227 @@ it('lists only the names the request asks of a merge patch held to the list as w
         ->and($gap)->not->toContain('`id`');
 });
 
-it('counts a nested object a merge patch requires names of', function (
+/**
+ * The sentence a merge patch read alone writes for each nested object whose schema requires names.
+ */
+function nestedMergeLine(string $label, string $names): string
+{
+    return sprintf(
+        'A JSON merge patch (RFC 7396) merges `%s` into the stored object, so its required list (%s) is read as empty here, as the body\'s is.',
+        $label,
+        $names,
+    );
+}
+
+/**
+ * The lines of a rule set that say a nested object of a merge patch is read as empty.
+ *
+ * @return list<string>
+ */
+function nestedMergeLines(RuleSet $set): array
+{
+    return array_values(array_filter($set->information, static fn (string $line): bool => str_contains($line, 'into the stored object')));
+}
+
+/**
+ * A `Category` that holds a `Category` as `parent` and a list of them as `children`, which a merge patch reads to a
+ * stated depth.
+ */
+function recursiveCategory(): Schema
+{
+    return new Schema(
+        name: 'Category',
+        types: [SchemaType::Object],
+        properties: [
+            'name' => new Schema(types: [SchemaType::String]),
+            'parent' => Schema::recursion('#/components/schemas/Category', 'Category'),
+            'children' => new Schema(types: [SchemaType::Array], items: Schema::recursion('#/components/schemas/Category', 'Category')),
+        ],
+        required: ['name'],
+        maxDepth: 2,
+        source: '#/components/schemas/Category',
+    );
+}
+
+it('reads the required list of a nested object of a merge patch as empty', function (
     Schema $body,
-    array $unenforced,
     string $method,
-    string $mediaType,
-    array $query = [],
+    array $rules,
+    array $lines,
 ): void {
-    $set = RuleSetBuilder::for(operationWithInput(method: $method, content: [$mediaType => $body], query: array_values($query)), new RuleSetOptions);
+    $set = RuleSetBuilder::for(operationWithInput(method: $method, content: ['application/merge-patch+json' => $body]), new RuleSetOptions);
 
-    expect($set->unenforced)->toBe($unenforced)
-        ->and($set->leavesUnenforced())->toBe($unenforced !== []);
-
-    if ($unenforced !== []) {
-        expect($set->rules['address'])->toContain('required_array_keys:city,street')
-            ->and(implode(' ', $set->findings))->toContain('merges `address` into the stored object')
-            ->and(implode(' ', $set->findings))->toContain('`city` and `street`');
+    foreach ($rules as $key => $expected) {
+        expect($set->rules[$key])->toBe($expected);
     }
+
+    expect($set->unenforced)->toBe([])
+        ->and($set->leavesUnenforced())->toBeFalse()
+        ->and(nestedMergeLines($set))->toBe($lines);
 })->with(function (): array {
     $text = new Schema(types: [SchemaType::String]);
     $address = static fn (array $required): Schema => objectSchema(['city' => $text, 'street' => $text], array_values($required));
+    $line = nestedMergeLine(...);
+    $rows = [];
+
+    foreach (['patch', 'post', 'put'] as $method) {
+        $rows['an inline object, on a '.$method] = [
+            objectSchema(['address' => $address(['city', 'street'])]), $method,
+            ['address' => ['sometimes', 'array'], 'address.city' => ['sometimes', 'string']],
+            [$line('address', '`city` and `street`')],
+        ];
+    }
+
+    $geo = objectSchema(['lat' => new Schema(types: [SchemaType::Number])], ['lat']);
+
+    return [...$rows,
+        'an object two levels down' => [
+            objectSchema(['address' => objectSchema(['city' => $text, 'geo' => $geo], ['city'])]), 'patch',
+            ['address' => ['sometimes', 'array'], 'address.geo' => ['sometimes', 'array']],
+            [$line('address', '`city`'), $line('address.geo', '`lat`')],
+        ],
+        'a referenced object' => [
+            objectSchema(['address' => new Schema(name: 'Address', types: [SchemaType::Object], properties: ['city' => $text], required: ['city'], source: '#/components/schemas/Address')]), 'patch',
+            ['address' => ['sometimes', 'array']],
+            [$line('address', '`city`')],
+        ],
+        // The branches' required lists are merged before the object is read, so the merged one is the list that is emptied.
+        'an object made of two branches' => [
+            objectSchema(['address' => new Schema(allOf: [$address(['city']), $address(['street'])])]), 'patch',
+            ['address' => ['sometimes', 'array']],
+            [$line('address', '`city` and `street`')],
+        ],
+        'the value object of a map' => [
+            objectSchema(['tags' => new Schema(types: [SchemaType::Object], additionalPropertiesSchema: objectSchema(['label' => $text, 'color' => $text], ['label']))]), 'patch',
+            ['tags' => ['sometimes', 'array'], 'tags.*' => ['array']],
+            [$line('tags.*', '`label`')],
+        ],
+        'the levels of a recursion' => [
+            recursiveCategory(), 'patch',
+            ['parent' => ['sometimes', 'array'], 'parent.parent' => ['sometimes', 'array'], 'parent.parent.parent' => ['missing']],
+            [$line('parent', '`name`'), $line('parent.parent', '`name`')],
+        ],
+    ];
+});
+
+it('keeps the required list of an object a merge patch holds in a list, and says nothing of it', function (
+    Schema $body,
+    string $method,
+    string $mediaType,
+    array $rules,
+    array $query = [],
+    array $lines = [],
+): void {
+    $set = RuleSetBuilder::for(operationWithInput(method: $method, content: [$mediaType => $body], query: array_values($query)), new RuleSetOptions);
+
+    foreach ($rules as $key => $expected) {
+        expect($set->rules[$key])->toBe($expected);
+    }
+
+    expect($set->unenforced)->toBe([])
+        ->and(nestedMergeLines($set))->toBe($lines);
+})->with(function (): array {
+    $text = new Schema(types: [SchemaType::String]);
+    $address = static fn (array $required): Schema => objectSchema(['city' => $text, 'street' => $text], array_values($required));
+    $items = static fn (Schema $item): Schema => new Schema(types: [SchemaType::Array], items: $item);
 
     return [
-        'a nested object that requires names' => [
-            objectSchema(['address' => $address(['city', 'street'])]), ['stricterRequired' => ['`address.city`', '`address.street`']], 'patch', 'application/merge-patch+json',
+        'an object in the items of an array' => [
+            objectSchema(['homes' => $items($address(['city']))]), 'patch', 'application/merge-patch+json',
+            ['homes.*' => ['array', 'required_array_keys:city']],
         ],
-        'an object inside the items of an array' => [
-            objectSchema(['addresses' => new Schema(types: [SchemaType::Array], items: $address(['city']))]), [], 'patch', 'application/merge-patch+json',
+        'an object below the object of an item' => [
+            objectSchema(['homes' => $items(objectSchema(['geo' => $address(['city'])], ['geo']))]), 'patch', 'application/merge-patch+json',
+            ['homes.*' => ['array', 'required_array_keys:geo'], 'homes.*.geo' => ['sometimes', 'array', 'required_array_keys:city']],
+        ],
+        'the children of a recursion, and the parent of each' => [
+            recursiveCategory(), 'patch', 'application/merge-patch+json',
+            ['children.*' => ['array', 'required_array_keys:name'], 'children.*.parent' => ['sometimes', 'array', 'required_array_keys:name']],
+            [], [nestedMergeLine('parent', '`name`'), nestedMergeLine('parent.parent', '`name`')],
         ],
         'an application/json PATCH' => [
-            objectSchema(['address' => $address(['city', 'street'])]), [], 'patch', 'application/json',
+            objectSchema(['address' => $address(['city', 'street'])]), 'patch', 'application/json',
+            ['address' => ['sometimes', 'array', 'required_array_keys:city,street']],
         ],
         'a nested object that requires nothing' => [
-            objectSchema(['address' => $address([])]), [], 'patch', 'application/merge-patch+json',
+            objectSchema(['address' => $address([])]), 'patch', 'application/merge-patch+json',
+            ['address' => ['sometimes', 'array']],
         ],
         // A query string is never merged into anything: the merge patch is the body's media type only.
-        'a deepObject query parameter that requires names, beside a merge patch' => [
-            objectSchema(['name' => $text]), [], 'patch', 'application/merge-patch+json',
+        'a deepObject query parameter, beside a merge patch' => [
+            objectSchema(['name' => $text]), 'patch', 'application/merge-patch+json',
+            ['filter.range' => ['sometimes', 'array', 'required_array_keys:city,street']],
             [new QueryParameter('filter', objectSchema(['range' => $address(['city', 'street'])], ['range']), required: true, style: 'deepObject', explode: true)],
         ],
+    ];
+});
+
+// The nested object is read in full beside `application/json` or a form, which reads the list as written, so a merge
+// patch that leaves a name out is refused: stricter than the contract, and counted, on every method and either reading.
+it('keeps the required list of a nested object of a merge patch beside application/json or a form, and counts it', function (
+    string $other,
+    string $method,
+    RuleSetOptions $options,
+    array $required,
+    array $names,
+): void {
+    $text = new Schema(types: [SchemaType::String]);
+    $body = objectSchema(['name' => $text, 'address' => objectSchema(['city' => $text, 'street' => $text], ['city', 'street'])], array_values($required));
+    $set = RuleSetBuilder::for(operationWithInput(method: $method, content: [$other => $body, 'application/merge-patch+json' => $body]), $options);
+    $gap = array_values(array_filter($set->findings, static fn (string $line): bool => str_contains($line, 'merges `address` into the stored object')));
+
+    expect($set->rules['address'])->toContain('required_array_keys:city,street')
+        ->and($set->unenforced)->toBe(['stricterRequired' => $names])
+        ->and($set->leavesUnenforced())->toBeTrue()
+        ->and($gap)->toHaveCount(1)
+        ->and($gap[0])->toContain('this body is also read as `'.$other.'`')
+        ->and($gap[0])->toContain('send it without `city` and `street`')
+        ->and($gap[0])->not->toContain('is read in full');
+})->with(function (): array {
+    $rows = [];
+
+    foreach (['application/json', 'application/x-www-form-urlencoded'] as $other) {
+        foreach ([
+            'a PATCH under partial' => ['patch', new RuleSetOptions(patchReading: PatchReading::Partial)],
+            'a PATCH under as_written' => ['patch', new RuleSetOptions(patchReading: PatchReading::AsWritten)],
+            'a POST' => ['post', new RuleSetOptions],
+            'a PUT' => ['put', new RuleSetOptions],
+        ] as $label => [$method, $options]) {
+            $rows[$other.', '.$label] = [$other, $method, $options, [], ['`address.city`', '`address.street`']];
+        }
+    }
+
+    // The root gap and the nested one share the key, the root's name first.
+    $rows['application/json, a POST whose root requires a name'] = [
+        'application/json', 'post', new RuleSetOptions, ['name'], ['`name`', '`address.city`', '`address.street`'],
+    ];
+
+    return $rows;
+});
+
+it('records no required for a name a nested object of a merge patch drops', function (
+    string $mediaType,
+    string $method,
+    Schema $object,
+    array $keywords,
+): void {
+    $set = RuleSetBuilder::for(operationWithInput(
+        method: $method,
+        content: [$mediaType => objectSchema(['c' => new Schema(types: [SchemaType::String]), 'address' => $object])],
+    ), new RuleSetOptions);
+
+    expect($set->unenforced['dependentRequired'] ?? [])->toBe($keywords['dependentRequired'])
+        ->and($set->unenforced['required'] ?? [])->toBe($keywords['required']);
+})->with(function (): array {
+    $text = new Schema(types: [SchemaType::String]);
+    $starred = objectSchema(['a*b' => $text, 'city' => $text], ['a*b']);
+    $dependent = new Schema(types: [SchemaType::Object], properties: ['a*b' => $text, 'c' => $text], required: ['a*b'], dependentRequired: ['c' => ['a*b']]);
+
+    return [
+        'a starred required name, in a merge patch read alone' => ['application/merge-patch+json', 'patch', $starred, ['required' => [], 'dependentRequired' => []]],
+        'a starred required name, in application/json (control)' => ['application/json', 'put', $starred, ['required' => ['`address.a*b`'], 'dependentRequired' => []]],
+        'a starred name both required and a dependent, in a merge patch read alone' => ['application/merge-patch+json', 'patch', $dependent, ['required' => [], 'dependentRequired' => ['`address.a*b`']]],
+        'a starred name both required and a dependent, in application/json (control)' => ['application/json', 'put', $dependent, ['required' => ['`address.a*b`'], 'dependentRequired' => []]],
     ];
 });
 

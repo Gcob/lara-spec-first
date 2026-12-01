@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Gcob\LaraSpecFirst\Contract\Operation;
 use Gcob\LaraSpecFirst\Generation\RuleSetBuilder;
 use Gcob\LaraSpecFirst\Generation\RuleSetOptions;
 use Gcob\LaraSpecFirst\Routing\GeneratedRoutesLocator;
@@ -426,7 +427,7 @@ it('exits 0 for a contract whose findings lose no constraint', function (): void
 });
 
 // A merge patch is read, as a partial body, so the doctor no longer counts it as a media type nothing reads, and the
-// three readings of the fixture lose nothing.
+// four readings of the fixture lose nothing.
 it('exits 0 for a merge patch it read as a partial body', function (string $fixture): void {
     [$exit, $report] = doctorJson($fixture);
 
@@ -436,11 +437,26 @@ it('exits 0 for a merge patch it read as a partial body', function (string $fixt
 
     $operations = extractFixture($fixture);
 
-    expect($operations)->toHaveCount(3);
+    expect($operations)->toHaveCount(4);
 
     foreach ($operations as $operation) {
         expect(RuleSetBuilder::for($operation, new RuleSetOptions)->leavesUnenforced())->toBeFalse();
     }
+})->with(['merge-patch.yaml', 'merge-patch-3.0.yaml']);
+
+// A nested object of a merge patch read alone is merged into the stored one, so the request asks none of its names and
+// the doctor has nothing to count for it, though the schema requires two.
+it('exits 0 for a nested object of a merge patch read alone', function (string $fixture): void {
+    [$exit, $report] = doctorJson($fixture);
+
+    expect($exit)->toBe(0)
+        ->and(json_encode($report['findings']))->not->toContain('/profiles')
+        ->and(doctorSupportFindings($report, 'partial'))->toBe([]);
+
+    $profile = array_values(array_filter(extractFixture($fixture), static fn (Operation $operation): bool => $operation->operationId === 'patchProfile'));
+
+    expect($profile)->toHaveCount(1)
+        ->and(RuleSetBuilder::for($profile[0], new RuleSetOptions)->rules['address'])->toBe(['sometimes', 'array']);
 })->with(['merge-patch.yaml', 'merge-patch-3.0.yaml']);
 
 // One operation per merge patch reading the request holds to more than the contract, each counted with its keyword.
@@ -454,7 +470,7 @@ it('exits 2 for each merge patch reading it counts', function (string $fixture):
         ->and($partial)->toHaveCount(4)
         ->and($messages['#/paths/~1orders/post'])->toContain('post /orders asks for names a JSON merge patch (RFC 7396) may leave out: `reference`.')
         ->and($messages['#/paths/~1orders/post'])->not->toContain('`id`')
-        ->and($messages['#/paths/~1profiles/patch'])->toContain('patch /profiles asks for names a JSON merge patch (RFC 7396) may leave out: `address.city`, `address.street`')
+        ->and($messages['#/paths/~1places/patch'])->toContain('patch /places asks for names a JSON merge patch (RFC 7396) may leave out: `address.city`, `address.street`')
         ->and($messages['#/paths/~1notes/patch'])->toContain('patch /notes declares a media type this package does not read: `application/merge-patch+json`')
         ->and($messages['#/paths/~1notes/patch'])->toContain('is read as JSON, since Laravel reads every `+json` type as JSON')
         ->and($messages['#/paths/~1documents/patch'])->toContain('patch /documents declares a media type this package does not read: `application/json-patch+json`')
@@ -466,7 +482,7 @@ it('exits 2 for each merge patch reading it counts', function (string $fixture):
 
     // The request enforces more than the contract here, and the line says so: a client that leaves one of the names out
     // answers `422`, so no line of it may say the request does not enforce `required`.
-    foreach (['~1orders/post', '~1profiles/patch'] as $operation) {
+    foreach (['~1orders/post', '~1places/patch'] as $operation) {
         expect($messages['#/paths/'.$operation])->toContain('a merge patch that leaves one out answers `422`, though the contract accepts it')
             ->and($messages['#/paths/'.$operation])->toContain('stricter than the contract, not looser')
             ->and($messages['#/paths/'.$operation])->not->toContain('does not enforce');

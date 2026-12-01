@@ -235,6 +235,25 @@ it('says so when no operation reads the partial type', function (): void {
         ->and($dtos['NewUserInputDto']->readers)->toBe(['post /users']);
 });
 
+// A merge patch holds a nested object outside a list as a partial type that no operation reads directly, so the file
+// says who asks for it and does not claim a reader it has not got.
+it('says why a nested object of a merge patch has a partial type', function (): void {
+    $text = static fn (string $name): string => preg_replace('/\s*\n\s*\*\s*/', ' ', emittedDto($name)) ?? '';
+    $nested = $text('AddressPartialInputDto');
+    $root = $text('UpdateHomePartialInputDto');
+
+    expect($nested)->toContain('The partial type: every property is `Optional`, and `toArray()` leaves out the ones the client did not send. - The JSON merge patch')
+        ->and($nested)->toContain('The JSON merge patch (RFC 7396) of `patch /users/{id}/home` holds it as a nested object')
+        ->and($nested)->toContain('No operation reads this type directly: it is the type of a property of another DTO.')
+        ->and($nested)->not->toContain('generated beside the full one for every body')
+        ->and($nested)->not->toContain('absent entirely')
+        ->and($nested)->not->toContain('reads it, so')
+        ->and($root)->toContain('A partial update reads it, and so does a body that may be absent entirely.')
+        ->and($root)->toContain('A JSON merge patch (RFC 7396) reads it, so an object it holds outside a list is a partial type too')
+        ->and($root)->toContain('Read by `patch /users/{id}/home`.')
+        ->and($root)->not->toContain('holds it as a nested object');
+});
+
 it('leaves no trailing whitespace in what it writes', function (): void {
     foreach (array_keys(goldenDtos()) as $name) {
         foreach (explode("\n", emittedDto($name)) as $line) {
@@ -255,6 +274,10 @@ dataset('golden dtos', [
     'CreateUserInputDto',
     'CreateUserPartialInputDto',
     'CreateUserAddressInputDto',
+    'UpdateHomeInputDto',
+    'UpdateHomePartialInputDto',
+    'AddressPartialInputDto',
+    'UpdateHomeRoomsItemInputDto',
 ]);
 
 it('reproduces the golden file byte for byte', function (string $name): void {

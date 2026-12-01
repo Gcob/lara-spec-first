@@ -286,6 +286,7 @@ final readonly class RuleSetBuilder
         $walk->textSource = $read !== [] && ! $json ? 'form body' : null;
         $walk->mergePatch = in_array(self::MERGE_PATCH, $read, true);
         $walk->mergePatchAlone = $read === [self::MERGE_PATCH];
+        $walk->besideMergePatch = $walk->mergePatch ? array_values(array_diff($read, [self::MERGE_PATCH])) : [];
         // Why: decided once, before the body is walked, because the rules and the input DTO must answer the same
         // question. A merge patch read alone is a partial document by its media type, whatever `requests.patch` says.
         // Beside another read type that type decides (one rule set cannot read the list two ways), and for a `PATCH`
@@ -497,7 +498,7 @@ final readonly class RuleSetBuilder
             }
         }
 
-        return new RuleSet($walk->rules, $walk->findings(), $closedKeys, $body, $multipart, $queryKeys, $walk->jsonRoot, $walk->nullableRoot, $walk->formPaths, [...$walk->unchecked, ...$walk->standIn], $walk->requiredRoot, $walk->rootKey, $walk->unenforcedEntries(), $walk->faultFindings(), $walk->stricterFindings(), $walk->requiredOnceSent, $walk->whenNotArray, $walk->dropsArray, $walk->mapRoot, $walk->informationFindings(), $walk->scalarNames, $walk->arrayKeys, $undeclaredKeys, self::commaLists($walk, $undeclaredKeys), $walk->partialBody);
+        return new RuleSet($walk->rules, $walk->findings(), $closedKeys, $body, $multipart, $queryKeys, $walk->jsonRoot, $walk->nullableRoot, $walk->formPaths, [...$walk->unchecked, ...$walk->standIn], $walk->requiredRoot, $walk->rootKey, $walk->unenforcedEntries(), $walk->faultFindings(), $walk->stricterFindings(), $walk->requiredOnceSent, $walk->whenNotArray, $walk->dropsArray, $walk->mapRoot, $walk->informationFindings(), $walk->scalarNames, $walk->arrayKeys, $undeclaredKeys, self::commaLists($walk, $undeclaredKeys), $walk->partialBody, $walk->mergePatchAlone);
     }
 
     /**
@@ -2240,7 +2241,21 @@ final readonly class RuleSetBuilder
                     // `nullable` on the parent skips this one.
                     $requiredKeys = [];
 
-                    foreach ($schema->required as $name) {
+                    // Why: RFC 7396 merges a nested object of a merge patch into the stored one, so a client may send it
+                    // without a name the schema requires, as it may the body's own. The sentence says so once for the
+                    // object, and nothing is asked of a name below.
+                    $readAsEmpty = $walk->readsListAsEmpty(false);
+
+                    if ($readAsEmpty && $schema->required !== []) {
+                        $walk->information(sprintf(
+                            'A JSON merge patch (RFC 7396) merges %s into the stored object, so its required list (%s) is '
+                                .'read as empty here, as the body\'s is.',
+                            $label,
+                            self::list($schema->required),
+                        ));
+                    }
+
+                    foreach ($readAsEmpty ? [] : $schema->required as $name) {
                         if (self::breaksKeyList($name)) {
                             // The rule's parameters are comma-separated and the
                             // data's keys are split on dots before it runs, so
@@ -2302,16 +2317,18 @@ final readonly class RuleSetBuilder
                             )]);
                         }
 
-                        // Why: RFC 7396 merges a nested object into the stored one, so a client may send it without a
-                        // name the schema requires, and one rule set keeps the list. An array replaces its items whole,
-                        // so an object in one is a complete value and has nothing to merge.
-                        if ($walk->mergePatch && $walk->partialBody && $walk->underItems === 0 && $walk->textSource !== 'query string') {
+                        // Why: the media type beside the merge patch reads this list as written, and one rule set reads it one
+                        // way, so a merge patch that leaves a name out is refused, though RFC 7396 lets it. An array replaces
+                        // its items whole, so an object in one is a complete value and has nothing to merge.
+                        if ($walk->mergePatch && ! $walk->mergePatchAlone && $walk->underItems === 0 && $walk->textSource !== 'query string') {
                             $walk->unenforced(sprintf(
-                                'A JSON merge patch (RFC 7396) merges %s into the stored object, so a client may send it '
-                                    .'without %s; the request still asks for them, which is stricter than the contract. '
-                                    .'A nested object of a merge patch is read in full.',
+                                'A JSON merge patch (RFC 7396) merges %1$s into the stored object, so a client may send it '
+                                    .'without %2$s, but this body is also read as %3$s, which reads the required list of a nested '
+                                    .'object as written here, and one rule set cannot read the list two ways. A merge patch that '
+                                    .'leaves one out answers `422`, which is stricter than the contract.',
                                 $label,
                                 self::list($requiredKeys),
+                                self::list($walk->besideMergePatch),
                             ), [RuleWalk::STRICTER_REQUIRED => array_map(
                                 static fn (string $name): string => self::bracketLabel($walk, $label, $name) ?? rtrim($label, '`').'.'.$name.'`',
                                 $requiredKeys,
@@ -3609,24 +3626,25 @@ final readonly class RuleSetBuilder
 
     /**
      * Whether the contract asks for a property the rule set drops, read as a field the rule set keeps is: not a
-     * `readOnly` property, which only a response has to carry, and not a top-level name of a partial body (a `PATCH`,
-     * or a merge patch), which is a partial update.
+     * `readOnly` property, which only a response has to carry, and not a name of an object whose required list the rule
+     * set reads as empty (a partial body's top level, or a nested object of a merge patch read alone), which is a
+     * partial update.
      */
     private static function askedWhenDropped(RuleWalk $walk, Schema $property, bool $required, bool $topLevel): bool
     {
-        return $required && ! ($topLevel && $walk->partialBody) && ! self::statesReadOnly($property);
+        return $required && ! $walk->readsListAsEmpty($topLevel) && ! self::statesReadOnly($property);
     }
 
     /**
      * Whether `dependentRequired` asks for a property the rule set drops, read as a kept trigger would ask: the
-     * dependent is not `readOnly`, and not one the object already asks for (a top-level name of a partial body is not
-     * asked for, so the dependency still is).
+     * dependent is not `readOnly`, and not one the object already asks for (a name of an object whose required list is
+     * read as empty is not asked for, so the dependency still is).
      */
     private static function askedByDependency(RuleWalk $walk, Schema $property, bool $required, bool $topLevel, bool $dependent): bool
     {
         return $dependent
             && ! self::statesReadOnly($property)
-            && ! ($required && ! ($topLevel && $walk->partialBody));
+            && ! ($required && ! $walk->readsListAsEmpty($topLevel));
     }
 
     /**

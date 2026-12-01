@@ -26,7 +26,7 @@
 #   5. serves the app, and runs `scenarios/01-before-the-code.hurl`: every
 #      operation answers before a line of code exists;
 #   6. copies in the folder's code, migrates, and runs the other scenarios in
-#      name order.
+#      name order, then the ones under `scenarios/edges/`, if the folder has any.
 #
 # A released minor runs against its own tag (`0.2` is `0.2.*`, so a patch
 # release is picked up by the folder that was frozen with its minor). A minor
@@ -317,6 +317,12 @@ step "php artisan migrate" php artisan migrate --force --no-interaction
 for file in "$FOLDER"/scenarios/*.hurl; do
     name="scenarios/$(basename "$file")"
     [ "$name" = scenarios/01-before-the-code.hurl ] || scenario "$name"
+done
+
+# The edge cases, after the tour: one file per case a card added.
+for file in "$FOLDER"/scenarios/edges/*.hurl; do
+    [ -e "$file" ] || continue
+    scenario "scenarios/edges/$(basename "$file")"
 done
 
 if [ "$FAILED" -gt 0 ]; then

@@ -532,21 +532,32 @@ tags: [versions, conventions, planning]
   accept exit `2` until the acknowledgement config is built. The reasoning, and what counts as a gap and what as a
   standard reading, is in [ADR 0024](./docs/project/decisions/0024-hold-rules-and-report-every-gap.md). This ships
   [#119](https://github.com/Gcob/lara-spec-first/issues/119) and closes its `0.2.0` `Known limits` item.
-- **A body declared as `application/merge-patch+json` is read as JSON, with its required list read as empty.** A JSON
-  merge patch (RFC 7396) is a partial document, so every top-level property is `sometimes` on any method, and `dto()`
-  returns the partial type. Until now the media type was not read: the operation had no request class, nothing was
-  checked, and `spec:doctor` counted it. Beside `application/json` or a form over one schema, the other media type
-  decides, and where it reads the list as written, so does the one rule set, and the build and the doctor count it. Over
-  another schema than theirs, the merge patch stays unread and counted, as before. A nested object keeps its required
-  list, counted the same way, and the doctor says what is true of both: the request asks for names a merge patch may
-  leave out, so it is stricter than the contract, not looser (the build's warning now reads "do not enforce as the
-  contract states it"). `application/json-patch+json` is still not read, and beside a merge patch it is now judged as
-  JSON on its real content, so a JSON Patch document answers `422`; the generated file and the doctor say so for any
-  `+json` media type the package doesn't read beside one it reads, JSON or a form. This is a breaking change: the
-  generated controller's `routeAction` gains the request parameter, so a custom controller of such an operation must
-  take it; a client that sent a value the schema refuses, or a JSON Patch beside a merge patch, now gets a `422`; and
-  `spec:doctor` exits `0` where it exited `2` for a flat merge patch. The reasoning is in
-  [ADR 0026](./docs/project/decisions/0026-read-a-patch-body-by-its-media-type-then-the-app.md).
+- **A body declared as `application/merge-patch+json` is read as JSON, with its required list read as empty, and so is
+  the list of each object it nests outside an array.** A JSON merge patch (RFC 7396) is a partial document whose nested
+  objects are merged into the stored ones, so every top-level property is `sometimes` on any method, a nested object
+  asks for none of the names it requires, and an object in an array's items, a whole value, keeps its list. `dto()`
+  returns the partial type, whose nested objects outside an array are partial types of their own
+  (`AddressPartialInputDto`), generated only where a merge patch reaches them; an object in an array's items keeps its
+  full type. Until now the media type was not read: the operation had no request class, nothing was checked, and
+  `spec:doctor` counted it. Beside `application/json` or a form over one schema, the other media type decides, and where
+  it reads a list as written (the top-level list on a `POST` or a `PUT`, or on a `PATCH` under `requests.patch` set to
+  `as_written`; a nested object's on every method), so does the one rule set, and the build and the doctor count it.
+  Over another schema than theirs, the merge patch stays unread and counted, as before. A merge patch read alone, nested
+  objects included, leaves nothing for `spec:doctor` to count; a merge patch declared beside `application/json` or a
+  form is counted wherever the one rule set holds it to a list it may leave out, and the doctor says what is true of it:
+  the request asks for names a merge patch may leave out, so it is stricter than the contract, not looser (the build's
+  warning now reads "do not enforce as the contract states it"). `application/json-patch+json` is still not read, and
+  beside a merge patch it is now judged as JSON on its real content, so a JSON Patch document answers `422`; the
+  generated file and the doctor say so for any `+json` media type the package doesn't read beside one it reads, JSON or
+  a form. This is a breaking change: the generated controller's `routeAction` gains the request parameter, so a custom
+  controller of such an operation must take it; a client that sent a value the schema refuses, or a JSON Patch beside a
+  merge patch, now gets a `422`; a schema's partial type that a merge patch reaches, and that a `PATCH` or an optional
+  body also reads, takes partial nested types for both, so a nested property of it may be `Optional` for that `PATCH` or
+  optional body; and a schema or an inline property named like a nested partial type (`AddressPartial` beside an
+  `Address` a merge patch reaches, or `schedule_partial` beside `schedule`) now stops the build, as one named like a
+  body's partial type does. The reasoning is in
+  [ADR 0026](./docs/project/decisions/0026-read-a-patch-body-by-its-media-type-then-the-app.md) and
+  [ADR 0028](./docs/project/decisions/0028-read-the-nested-objects-of-a-merge-patch-as-partial.md).
 - **The partial DTO's findings no longer name the method.** "A `PATCH` reads it" is now "A partial update reads it", and
   the full type of "a body that only a `PATCH` or an optional body sends" says "a partial update", which stays true for
   a merge patch. A generated input DTO changes by that line on the next `spec:build`.
@@ -649,13 +660,11 @@ tags: [versions, conventions, planning]
 
 ### Known limits
 
-- **A nested object of a merge patch keeps its required list,** though RFC 7396 merges it into the stored object: the
-  request is stricter than the contract, and the doctor counts it.
-  [#254](https://github.com/Gcob/lara-spec-first/issues/254) closes it.
-- **A merge patch declared beside a media type read as written** (`application/json` on a `POST` or a `PUT`, or on a
-  `PATCH` under `requests.patch` set to `as_written`) is held to the full required list, since one rule set reads it one
-  way; the doctor counts it. Declare the merge patch alone to read it as a partial document; on a `PATCH`,
-  `requests.patch` set to `partial` lifts it too.
+- **A merge patch declared beside a media type that reads a required list as written is held to that list:** beside
+  `application/json` or a form, the top-level list on a `POST` or a `PUT`, or on a `PATCH` under `requests.patch` set to
+  `as_written`, and the list of a nested object outside an array on every method, since one rule set reads it one way;
+  the doctor counts each held name. Declare the merge patch alone to read it as a partial document, nested objects
+  included; on a `PATCH`, `requests.patch` set to `partial` lifts the top-level list only.
 - **A JSON Patch beside a merge patch is judged by the merge patch's rules, so a JSON Patch document answers `422`;**
   the doctor counts it. Reading, skipping or refusing a body in a media type the package doesn't read, beside one it
   reads, is [#247](https://github.com/Gcob/lara-spec-first/issues/247)'s.

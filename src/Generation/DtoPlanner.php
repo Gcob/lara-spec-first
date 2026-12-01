@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Gcob\LaraSpecFirst\Generation;
 
+use Closure;
 use Gcob\LaraSpecFirst\Contract\Schema;
 use Gcob\LaraSpecFirst\Contract\SchemaType;
 use Gcob\LaraSpecFirst\Generation\Exceptions\ConflictingInputException;
@@ -28,7 +29,7 @@ use Illuminate\Support\Str;
 abstract class DtoPlanner
 {
     /**
-     * @var array<string, array{partial: bool, named: bool, multipart: bool, schema: Schema, position: string, base: string, origin: string, naming: string, properties: list<InputDtoProperty>, findings: list<string>}>
+     * @var array<string, array{partial: bool, deep: bool, mergedBy: list<string>, named: bool, multipart: bool, schema: Schema, position: string, base: string, origin: string, naming: string, properties: list<InputDtoProperty>, findings: list<string>}>
      */
     protected array $registry = [];
 
@@ -191,7 +192,7 @@ abstract class DtoPlanner
             case SchemaType::Array:
                 $item = $schema->items === null
                     ? new InputDtoType(InputDtoType::MIXED)
-                    : $this->type($schema->items, $base, $segment.'Item', self::within($pointer, '/items'), $owner);
+                    : $this->inItems(fn (): InputDtoType => $this->type($schema->items, $base, $segment.'Item', self::within($pointer, '/items'), $owner));
 
                 return new InputDtoType(InputDtoType::LIST, $nullable, item: $item);
             case SchemaType::Object:
@@ -213,6 +214,17 @@ abstract class DtoPlanner
         $this->recordUntyped(UntypedResponseCause::NoSingleType, $owner, $pointer, self::writtenKeywords($written));
 
         return new InputDtoType(InputDtoType::MIXED);
+    }
+
+    /**
+     * Gives the type of what a list holds. Nothing by default: a planner that reads an item differently from the
+     * property that holds the list does it here.
+     *
+     * @param  Closure(): InputDtoType  $type
+     */
+    protected function inItems(Closure $type): InputDtoType
+    {
+        return $type();
     }
 
     /**

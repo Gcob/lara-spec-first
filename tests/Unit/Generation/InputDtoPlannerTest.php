@@ -1251,3 +1251,181 @@ it('types the values of a map property from its additionalProperties schema when
         ->and(dtoProperty(dtoNamed($treePlan, 'NodeInputDto'), 'children')->type->doc())->toBe('array<array-key, NodeInputDto>')
         ->and(dtoNames($treePlan->dtos))->toBe(['NodeInputDto', 'NodePartialInputDto']);
 });
+
+// --- A merge patch's nested objects take partial types of their own ---
+
+/**
+ * A `Category` that holds a `Category` as `parent` and a list of them as `children`.
+ */
+function recursiveCategoryBody(): Schema
+{
+    $category = '#/components/schemas/Category';
+
+    return dtoSchema([
+        'name' => dtoString(),
+        'parent' => Schema::recursion($category, 'Category'),
+        'children' => new Schema(types: [SchemaType::Array], items: Schema::recursion($category, 'Category')),
+    ], ['name'], 'Category', $category);
+}
+
+function dtoAddress(): Schema
+{
+    return dtoSchema(['city' => dtoString(), 'street' => dtoString()], ['city'], 'Address', '#/components/schemas/Address');
+}
+
+/**
+ * The type a property of a planned DTO is declared as: the class for an object, its docblock for a list or a map.
+ */
+function dtoTypeOf(PlannedInputDto $dto, string $key): string
+{
+    $type = dtoProperty($dto, $key)->type;
+
+    return $type->doc() ?? $type->native();
+}
+
+it('plans a partial type for each nested object of a merge patch', function (): void {
+    $plan = planDtos([
+        dtoOperation('changeEvent', ['application/merge-patch+json' => dtoSchema([
+            'schedule' => dtoSchema(['starts_at' => dtoString(), 'capacity' => new Schema(types: [SchemaType::Integer])], ['starts_at', 'capacity']),
+            'address' => dtoAddress(),
+            'homes' => new Schema(types: [SchemaType::Array], items: dtoAddress()),
+            'tags' => mapSchema(dtoSchema(['label' => dtoString()], ['label'])),
+        ], ['schedule'])], 'patch', path: '/events/{event}'),
+        dtoOperation('changeCategory', ['application/merge-patch+json' => recursiveCategoryBody()], 'patch', path: '/categories/{category}'),
+    ]);
+    $partial = dtoNamed($plan, 'ChangeEventPartialInputDto');
+    $full = dtoNamed($plan, 'ChangeEventInputDto');
+
+    expect(dtoTypeOf($partial, 'schedule'))->toBe('ChangeEventSchedulePartialInputDto')
+        ->and(dtoTypeOf($partial, 'address'))->toBe('AddressPartialInputDto')
+        ->and(dtoTypeOf($partial, 'homes'))->toBe('list<AddressInputDto>')
+        ->and(dtoTypeOf($partial, 'tags'))->toBe('array<array-key, ChangeEventTagsValuePartialInputDto>')
+        ->and(dtoTypeOf(dtoNamed($plan, 'CategoryPartialInputDto'), 'parent'))->toBe('CategoryPartialInputDto')
+        ->and(dtoTypeOf(dtoNamed($plan, 'CategoryPartialInputDto'), 'children'))->toBe('list<CategoryInputDto>')
+        ->and(dtoTypeOf($full, 'schedule'))->toBe('ChangeEventScheduleInputDto')
+        ->and(dtoTypeOf($full, 'address'))->toBe('AddressInputDto')
+        ->and(dtoTypeOf(dtoNamed($plan, 'CategoryInputDto'), 'parent'))->toBe('CategoryInputDto')
+        ->and(dtoProperty(dtoNamed($plan, 'ChangeEventScheduleInputDto'), 'starts_at')->optional)->toBeFalse()
+        ->and(dtoProperty(dtoNamed($plan, 'AddressInputDto'), 'city')->optional)->toBeFalse();
+
+    foreach (['ChangeEventSchedulePartialInputDto', 'AddressPartialInputDto', 'ChangeEventTagsValuePartialInputDto', 'CategoryPartialInputDto'] as $name) {
+        $nested = dtoNamed($plan, $name);
+
+        expect($nested->partial)->toBeTrue()
+            ->and($nested->partialNested)->toBeTrue()
+            ->and(array_filter($nested->properties, static fn (InputDtoProperty $property): bool => ! $property->optional))->toBe([]);
+    }
+
+    expect(dtoNamed($plan, 'ChangeEventInputDto')->partialNested)->toBeFalse()
+        ->and(dtoNamed($plan, 'AddressInputDto')->partialNested)->toBeFalse();
+});
+
+it('plans a nested object of a merge patch in full beside another media type, and for an application/json PATCH', function (array $content): void {
+    $plan = planDtos([dtoOperation('changeEvent', $content, 'patch', path: '/events/{event}')]);
+
+    $names = dtoNames($plan->dtos);
+    sort($names);
+
+    expect($names)->toBe(['AddressInputDto', 'ChangeEventInputDto', 'ChangeEventPartialInputDto'])
+        ->and(dtoTypeOf(dtoNamed($plan, 'ChangeEventPartialInputDto'), 'address'))->toBe('AddressInputDto');
+})->with(function (): array {
+    $body = static fn (): Schema => dtoSchema(['address' => dtoAddress()], ['address']);
+
+    return [
+        'JSON and a merge patch over one schema' => [['application/json' => $body(), 'application/merge-patch+json' => $body()]],
+        'an application/json PATCH alone' => [['application/json' => $body()]],
+    ];
+});
+
+/**
+ * A JSON `PATCH` and a merge patch over one `User`, a JSON `PATCH` over `Address` alone, and a merge patch over a
+ * recursive `Category`: three operations that reach one `Address` and one `User` in different ways.
+ *
+ * @return array<string, Operation>
+ */
+function sharedPartialOperations(): array
+{
+    $user = static fn (): Schema => dtoSchema(['name' => dtoString(), 'address' => dtoAddress()], ['name', 'address'], 'User', '#/components/schemas/User');
+
+    return [
+        'userJson' => dtoOperation('updateUser', ['application/json' => $user()], 'patch', path: '/users/{id}'),
+        'userMerge' => dtoOperation('mergeUser', ['application/merge-patch+json' => $user()], 'patch', path: '/users/{id}/merge'),
+        'address' => dtoOperation('updateAddress', ['application/json' => dtoAddress()], 'patch', path: '/addresses/{id}'),
+        'category' => dtoOperation('mergeCategory', ['application/merge-patch+json' => recursiveCategoryBody()], 'patch', path: '/categories/{id}'),
+    ];
+}
+
+/**
+ * What one DTO says when a partial update and a merge patch share it: the text the emitter writes, from the plan.
+ */
+function sharedFindings(InputDtoPlan $plan, string $name): string
+{
+    $emitter = new InputDtoEmitter('App\\Http\\Generated', 'openapi.yaml');
+
+    return preg_replace('/\s*\n\s*\*\s*/', ' ', $emitter->emit(dtoNamed($plan, $name))->contents) ?? '';
+}
+
+it('plans one partial type for a schema a nested object of a merge patch shares with another partial update, in either document order', function (bool $reversed): void {
+    $operations = array_values(sharedPartialOperations());
+    $plan = planDtos($reversed ? array_reverse($operations) : $operations);
+    $reads = static fn (array $labels): array => $reversed ? array_reverse($labels) : $labels;
+
+    $names = dtoNames($plan->dtos);
+    sort($names);
+
+    expect($names)->toBe([
+        'AddressInputDto', 'AddressPartialInputDto', 'CategoryInputDto', 'CategoryPartialInputDto', 'UserInputDto', 'UserPartialInputDto',
+    ])
+        ->and(dtoTypeOf(dtoNamed($plan, 'UserPartialInputDto'), 'address'))->toBe('AddressPartialInputDto')
+        ->and(dtoTypeOf(dtoNamed($plan, 'AddressPartialInputDto'), 'city'))->toBe('string')
+        ->and(dtoNamed($plan, 'AddressPartialInputDto')->partialNested)->toBeTrue()
+        ->and(dtoNamed($plan, 'AddressPartialInputDto')->mergedBy)->toBe(['patch /users/{id}/merge'])
+        ->and(dtoNamed($plan, 'UserPartialInputDto')->readers)->toBe($reads(['patch /users/{id}', 'patch /users/{id}/merge']))
+        ->and(dtoNamed($plan, 'UserPartialInputDto')->mergedBy)->toBe(['patch /users/{id}/merge']);
+
+    $reads_it = 'A JSON merge patch (RFC 7396) reads it, so an object it holds outside a list is a partial type too: the patch merges that object into the stored one.';
+    $serves = static fn (string $label): string => '`'.$label.'` asks for the names each nested object of this type requires, so they are always set there: one class serves it and the merge patch.';
+    $user = sharedFindings($plan, 'UserPartialInputDto');
+    $address = sharedFindings($plan, 'AddressPartialInputDto');
+    $category = sharedFindings($plan, 'CategoryPartialInputDto');
+
+    expect($user)->toContain($reads_it)
+        ->and($user)->toContain($serves('patch /users/{id}'))
+        ->and($user)->not->toContain($serves('patch /users/{id}/merge'))
+        ->and($address)->toContain('The JSON merge patch (RFC 7396) of `patch /users/{id}/merge` holds it as a nested object, which the patch merges into the stored one, so its required list is read as empty, and an object it holds outside a list is a partial type too.')
+        ->and($address)->toContain($serves('patch /addresses/{id}'))
+        ->and($address)->toContain('Read by `patch /addresses/{id}`.')
+        ->and($address)->not->toContain($reads_it)
+        ->and($category)->toContain($reads_it)
+        ->and($category)->not->toContain('asks for the names each nested object');
+})->with(['in the order of the document' => false, 'in the reverse order' => true]);
+
+it('refuses a schema named like the partial type of a nested object of a merge patch', function (bool $reversed, array $operations): void {
+    $operations = array_values($operations);
+    $refusal = fn () => planDtos($reversed ? array_reverse($operations) : $operations);
+
+    expect($refusal)->toThrow(UnusableNameException::class, 'both generate the input DTO');
+})->with(function (): array {
+    $rows = [];
+
+    $contracts = [
+        'a schema named AddressPartial' => static fn (): array => [
+            dtoOperation('changeEvent', ['application/merge-patch+json' => dtoSchema(['address' => dtoAddress()])], 'patch', path: '/events/{event}'),
+            dtoOperation('createPartial', ['application/json' => dtoSchema(['a' => dtoString()], name: 'AddressPartial', source: '#/components/schemas/AddressPartial')], path: '/partials'),
+        ],
+        'an inline schedule_partial beside schedule' => static fn (): array => [
+            dtoOperation('changeEvent', ['application/merge-patch+json' => dtoSchema([
+                'schedule' => dtoSchema(['starts_at' => dtoString()]),
+                'schedule_partial' => dtoSchema(['ends_at' => dtoString()]),
+            ])], 'patch', path: '/events/{event}'),
+        ],
+    ];
+
+    foreach ($contracts as $label => $operations) {
+        foreach ([false, true] as $reversed) {
+            $rows[$label.($reversed ? ', in the reverse order' : '')] = [$reversed, $operations()];
+        }
+    }
+
+    return $rows;
+});

@@ -624,9 +624,12 @@ final class ResponseDtoPlanner extends DtoPlanner
 
         $kept = $this->keptProperties($merged, $position);
 
-        // Why: the registry's shape is shared with the input side, which reads `partial` and `multipart`.
+        // Why: the registry's shape is shared with the input side, which reads `partial`, `deep`, `mergedBy` and
+        // `multipart`.
         $this->registry[$shortName] = [
             'partial' => false,
+            'deep' => false,
+            'mergedBy' => [],
             'named' => $named,
             'multipart' => false,
             'schema' => $merged,

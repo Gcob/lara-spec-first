@@ -1,0 +1,36 @@
+# A JSON merge patch over a recursive schema: `parent` is a `Category` merged into the stored one, so no level of it asks
+# for `name`, down to the depth the schema states. `children` is a list, which a merge patch replaces whole, so each of
+# its items is a complete `Category` and keeps its list.
+openapi: 3.1.0
+info:
+  title: Fixture API
+  version: 1.0.0
+paths:
+  /categories/{id}:
+    patch:
+      operationId: patchCategory
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/Category'
+      responses:
+        '200': { description: OK }
+components:
+  schemas:
+    Category:
+      type: object
+      x-max-depth: 2
+      required: [name]
+      properties:
+        name: { type: string }
+        parent: { $ref: '#/components/schemas/Category' }
+        children:
+          type: array
+          items: { $ref: '#/components/schemas/Category' }
