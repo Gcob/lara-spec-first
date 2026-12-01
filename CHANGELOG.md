@@ -27,6 +27,231 @@ tags: [versions, conventions, planning]
 
 ## [0.3.0] - 2026-11-30
 
+The release that types the response side and enforces more of the request side. `spec:build` writes a response DTO for
+each documented response shape, the generated `routeAction` returns it, and the generated parent sends the status the
+contract declares. A generated request now validates `page[size]` and the other `query` names PHP rewrites, `deepObject`
+parameters with the arrays inside them, and the values of a map, reads a `PATCH` by its media type and then by
+`requests.patch`, and `spec:doctor` names every gap the generated files tell. Most upgrades meet breaking changes, which
+[Upgrading from 0.2](#upgrading-from-02) lists.
+
+### Upgrading from 0.2
+
+A `^0.2` constraint does not let `composer update` move to `0.3`, so run `composer require gcob/lara-spec-first:^0.3`
+(on Laravel 12.22 to 12.54, [upgrade Laravel first](#installing-03)), then `php artisan spec:build`, then
+`php artisan spec:doctor`. Every item below says what you see and what you change. Most of them turn a `200` into a
+`422` for a request the contract refuses, and a few move `spec:doctor`'s exit code, which is major in either direction.
+
+#### Installing 0.3
+
+- **Laravel 12.22 to 12.54 cannot install this version.** Composer refuses the update: `illuminate/routing` and
+  `illuminate/support` need `^12.55 || ^13.0` (they were `^12.22 || ^13.0`). PHP stays `^8.3`. Upgrade Laravel to 12.55
+  or newer first. Composer 2.9 and newer also refuses, by default, a Laravel with a known security advisory, which on
+  2026-11-19 meant anything below 12.71 or from 13.0 to 13.39: that is a reason to upgrade Laravel, not a limit of this
+  package.
+
+#### Custom controllers
+
+- **A custom controller that declares `: mixed`, `: array` or no return type stops loading under a typed parent.** After
+  `spec:build`, the generated parent's `routeAction()` returns the DTO of the operation's success statuses
+  (`routeAction(string $id): UserDto`, where `0.2.0` wrote `mixed`), so a child that declares `: mixed`, the `: array`
+  the `0.2.0` guide allows under `mixed`, or nothing is a class PHP refuses to load, at its first request. `spec:build`
+  names each such child and prints the signature to paste. Change each to the type its parent declares. An operation
+  with no DTO on a success status stays `mixed`.
+- **A custom controller of an operation that declares a merge patch alone must take the request.** An operation whose
+  only media type the package reads is `application/merge-patch+json` now has a generated request, so the parent's
+  `routeAction()` takes it as its first parameter, where `0.2.0` generated none (`routeAction(): mixed`). A child that
+  keeps the old parameter list is a class PHP refuses to load. `spec:build` names it and prints the signature to paste.
+  Add the request as the first parameter.
+
+#### Code that reads `dto()` or `validated()`
+
+- **`dto()` returns `null` for a `null` body where a JSON body allows it.** On an operation whose JSON body allows
+  `null` (an optional body, a `PATCH`, a required body that is nullable), a client that sends `null` makes `dto()`
+  return `null`, where it returned a DTO of `Optional`s. `$request->dto()->toArray()` then fails with an `Error`, a
+  `500`, and static analysis asks for a null check. Handle it, for instance `$request->dto()?->toArray()`.
+- **The property of a required name that a form nests another under is `Optional`.** In a body read only as a form, a
+  required `filter[a]` beside `filter[a][b]` is `Optional|string` where it was `string`, since the array of the nested
+  names stands in for it. Check for `Optional`, or read the value from the request (`$request->input('filter.a')`).
+- **A request DTO's `date-time` is in the app timezone.** The property and `toArray()` carry the app's offset
+  (`date_default_timezone_get()`, which Laravel sets from `config('app.timezone')`), where `0.2.0` kept the client's:
+  `toArray()` writes `2026-12-02T00:00:00.000000+00:00` in a UTC app where it wrote `2026-12-01T19:00:00.000000-05:00`,
+  the same instant. Passed through a `datetime` cast, it is stored as `2026-12-02 00:00:00` where it was stored as
+  `2026-12-01 19:00:00`, five hours off. A `date`, a response DTO, and `query` and path parameters do not change. Code
+  that read the client's offset from the DTO reads `$request->input()`.
+- **A map is typed by its values, and a map body carries its keys.** A map property is `array<array-key, T>` where it
+  was `array<string, mixed>`, so `$dto->labels['x']['name']` on a map of `$ref` values becomes
+  `$dto->labels['x']->name`. The input DTO of a body that is a map or `{type: object}` gains one property,
+  `additionalProperties`, and `validated()` returns every key of such a body where it returned `[]`: a constructor call,
+  or a check that the class has no property, fails, and a controller that passed `validated()` to `create()` now passes
+  the body. Read the keys from `$request->dto()->additionalProperties`, and pass only what `create()` accepts.
+- **Two `allOf` wrappers have new class names.** A 3.0 body written `allOf: [{$ref: Pet}]` with an
+  `additionalProperties` schema is `CreatePetInputDto` where it was `PetInputDto`, and a 3.1
+  `Alias: {$ref: Pet, additionalProperties: {type: string}}` is `AliasInputDto`. Use the new name where you import or
+  type-hint the old one.
+- **`validated()` can hold `31.0` for a JSON integer.** A JSON integer accepts a whole number written as a float (see
+  `What your clients get back`), so `validated()` can hold `31.0` where it held an `int`, and `dto()` casts it to `int`.
+  Cast what you read from `validated()`.
+- **A partial type that a merge patch shares with a `PATCH` has partial nested types.** When an operation that declares
+  a merge patch reaches a schema that a `PATCH` or an optional body also reads, that schema's partial type takes partial
+  nested types for both: `dto()` of the `PATCH` holds `Optional|AddressPartialInputDto` where it held
+  `Optional|AddressInputDto`, so a nested property of it may be `Optional`. Check for `Optional`.
+
+#### What your clients get back
+
+Every `422` below is the answer to a client that asks for JSON (`Accept: application/json`), as on `0.2.0`: any other
+client gets a `302` redirect back, without the errors
+([how to make every refusal a JSON `422`](./docs/guide/code-generation/request-validation.md#what-a-client-gets-when-a-request-is-refused)).
+
+- **An optional JSON body that requires properties refuses `{}`.** `{}` and a JSON object that carries none of the
+  required keys answer `422` on each missing key, where they answered `200`. An absent body still passes. Send the keys,
+  or no body.
+- **A required body sent empty in a type that is not a form is refused.** An `application/xml` or `text/plain` request
+  with no content, or only blanks, answers `422` on `body` (`_body` when a property is named `body`), where it answered
+  `200` unless a required property refused it. Send the body, or make it optional in the contract.
+- **A closed form body refuses an undeclared key below a name it shares.** In a body read only as a form and closed with
+  `additionalProperties: false`, `page[evil]=1` beside `page[size]` and `a[evil]=1` beside `a[c]` and `a[c]x` answer
+  `422`, where they answered `200`. The contract's `a[c]=abc&a[d]=5` beside a ruled `a[d]`, which `0.2.0` refused, now
+  passes, and `validated()` holds `{"a": []}` for `a[c]=abc` where it held `[]`. Drop the key, or declare it.
+- **A bad value under a `query` name PHP rewrites is refused.** `?page[size]=abc`, `?page[size]=0` against `minimum: 1`
+  and a required `page[size]` left out answer `422` on `page.size`, where they answered `200`; so do
+  `?filter[created][gte]=abc` and `?user.name=abc` for integers. `validated()` holds the value nested and as text
+  (`['page' => ['size' => '3']]`), and the error key is the one PHP delivers (`user_name` for `user.name`). Send the
+  value the contract describes, or loosen the contract.
+- **The values of a map are validated.** A body or a property written `additionalProperties: <schema>` is judged value
+  by value: `{"draft": 5}` for `maxLength: 30` answers `422`, where it answered `200`. So does a map beside declared
+  properties or beside a `query` parameter (`{"views": "x"}` beside a declared `locale`), and a map keyed by IDs is
+  judged on each key too (`{"1042": "abc"}` for a map of integers). `validated()` now holds the undeclared keys the
+  check judged. Send values the contract describes, or loosen the schema.
+- **A form body that declares `page` beside `page[size]` judges both.** `page=abc`, `page[size]=abc` and `q=1` alone
+  when `page` is required answer `422`, where they answered `200`. A body that is JSON and a form judges `page` for both
+  clients (`{"page": "abc"}`, a form's `page=abc`, a required `page` left out), though a JSON `{"page": [1]}` still
+  passes, with a finding. Send values the contract describes, or loosen the contract.
+- **A form body that declares a name typed `object` beside the names under it judges both.** `p=abc`, `p[s]=abc` and a
+  required `p` left out (`q=1` alone) answer `422`, where they answered `200`. Below the top level the answer moves both
+  ways: an open object accepts another key (`x[b][evil]=1` answered `422`), and a closed object takes its own properties
+  beside the nested names (`x[b][d]=5&x[b][c]=5` answered `422`). Send values the contract describes, or loosen the
+  contract.
+- **A JSON integer accepts a whole float, and `uniqueItems` compares numbers by value.** `1.0`, `1e2` and `1e14` for an
+  `integer` answer `200`, where they answered `422`. `[1, 1.0]`, `[10, 1e1]` and `[0, -0.0]` in a JSON list of numbers,
+  and `1` and `+1` in a form list of integers, answer `422`, where they answered `200`. Remove the duplicate.
+- **A JSON client's near-whole float and `true` are refused for an integer of a body that is JSON and a form.**
+  `2.9999999999999996` and `true` answer `422`, where they answered `200` (and `dto()` cast the float to `2`); `1e14`
+  and above answers `200`, where it answered `422`. A form client's text is judged as before. Send the number the
+  contract describes.
+- **A float of more than 14 significant digits under `multipleOf` is judged as PHP reads it.** `0.30000000000000004` by
+  `0.01` answers `422`, where it answered `200`. Send the decimal the client means (`0.3`).
+- **A `deepObject` query parameter is validated.** A value of the wrong type or out of bounds, an undeclared key of a
+  closed object, a required property left out and a required parameter that requires a property answer `422`, where they
+  answered `200`; so does `?filter[active]=maybe` for a boolean. An array inside it is read as a list written with
+  brackets, so `?filter[ids]=1,2` and `?filter[ids]=1`, which passed, answer `422`. Send the value the contract
+  describes, loosen the contract, or set `query.deep_object_arrays` to `comma` (`?filter[ids]=1,2`) or `any`, to the way
+  your clients write an array.
+- **A required object `query` parameter written with `form` and `explode: false` asks for its key.** A request that
+  leaves it out answers `422`, where it answered `200`; `?color=` still passes. Send the key, or loosen the contract.
+- **A merge patch is judged, and a JSON Patch beside it answers `422`.** A body declared as
+  `application/merge-patch+json` is read as JSON with every top-level property optional, so a value the schema refuses
+  answers `422`, where `0.2.0` read no such body and checked nothing. A JSON Patch declared beside a merge patch is
+  judged by the merge patch's rules, so a JSON Patch document answers `422` on `body`, where it reached the controller
+  unchecked. Send a document the schema describes, or read the other media type in your controller.
+- **The status comes from the contract.** A controller that returns a plain DTO for a `201`, or `null` for a `204`,
+  answers the status the contract declares, where it answered `200`; one whose lone success is a JSON body with no DTO
+  and that returns `null` answers a JSON `null`, where it answered an empty `200`.
+- **A vertical tab around an integer is refused on Laravel 13.44 and newer, in an app without `TrimStrings`.**
+  `?limit=%0B99` answers `422` with "must be a number", where it answered `200`, and a vertical tab no longer lets
+  `?limit=%0B99999` past `maximum: 100`. An application that keeps Laravel's default `TrimStrings` middleware sees no
+  change, since it trims the ends of the value. Send the integer without the tab.
+- **A JSON `true` for the integer of an operation that declares only a form is refused.** It answers `422`, where
+  Laravel's `integer` read it as `1` and answered `200`. Send the number.
+
+#### Validation messages
+
+- **A value that is no number at all reads "must be a number" beside "must be an integer".** `true`, `false`, `"abc"`
+  and `[]` (on an optional field) for a JSON integer, `abc` and `true` for an integer of a body that is JSON and a form,
+  and `abc`, `false`, `field[]=5` and the empty field of an optional integer in a query or a form now carry both
+  messages, where they carried "must be an integer" alone. No status changes. A client or a test that compares the whole
+  list of messages sees one more.
+- **`true` with a `minimum` above 1 (or a `maximum` below 1) reads that bound's message too.** In a body that is JSON
+  and a form, `true` for an integer with `minimum: 2` reads three messages where it read "must be at least 2" alone.
+- **A project's `validation.custom.<field>.integer` message no longer applies to a JSON integer.** A JSON integer is
+  judged by `WholeNumber`, which answers with `validation.integer`, so the message is the generic one where it was
+  yours. The same holds for an integer of a body that is JSON and a form, for either client. A query or a form field
+  keeps Laravel's `integer`, so your message stays, and `numeric` adds the generic "must be a number" beside it.
+- **A required nullable body reads two other messages.** Where a body that allows `null` requires a property, a key that
+  is missing beside a sent sibling reports "must be present when ... is present" where it reported "must be present",
+  and an empty or `null` integer, number or boolean reports "must have a value" where it reported "is required". The
+  statuses and keys do not change.
+
+#### Contracts the build now refuses
+
+`spec:build` and `spec:make` stop with a message that says what clashes, and `spec:doctor` exits `2`. Each item says
+what to change in the contract.
+
+- **A `query` parameter named like a name the body requires.** The build refused a `query` parameter that shared a name
+  with a body property that has a rule. It now refuses one named like any top-level name the body writes, a name in
+  `required` that `properties` does not declare, or one an `allOf` branch requires, in an optional body that declares no
+  property and in a `PATCH` body. Rename the `query` parameter or the body's name.
+- **An `allOf` whose value schema contradicts another branch's property.**
+  `allOf: [{properties: {name: {type: string}}}, {additionalProperties: {type: integer}}]` stops the build, where it
+  built because the `additionalProperties` schema was ignored. Make the branches agree.
+- **A schema named like a generated partial type.** `AddressPartial` beside an `Address` that a merge patch reaches, or
+  `schedule_partial` beside `schedule`, stops the build, as `UserPartial` beside `User` already did. Rename one of them.
+
+#### `spec:doctor` in a CI step
+
+Every move of the exit code is major, in either direction. A CI step that gates on the doctor is the step that changes.
+
+- **From `0` to `2`: a keyword the doctor now names in a response.** `oneOf`, `anyOf`, `not`, `if`, `then`, `else`,
+  `discriminator`, `patternProperties`, `prefixItems`, `unevaluatedProperties`, `unevaluatedItems` and
+  `dependentSchemas` in a response schema, and a property a response DTO types `mixed`, where `0.2.0` printed one
+  `Deferred` line for the responses. Remove the keyword, or let the CI step accept exit `2`.
+- **From `0` to `2`: a part's `encoding` the document's own version does not default.** `application/octet-stream` on a
+  number, integer or boolean part at 3.0 and 3.1, or on a plain string at 3.0. Write the default of the document's
+  version, or drop the entry.
+- **From `0` to `2`, and from `2` to `0`: a rewritten `query` name.** A document whose `page[size]` or `user.name` the
+  build now enforces exits `0` where it exited `2`. A plain name beside a name PHP delivers under the same key
+  (`user_name` beside `user.name`) exits `2` where it exited `0`. Rename one of the two.
+- **From `2` to `0`: a map the request validates.** A body or property written `additionalProperties: <schema>`, alone,
+  beside `properties` or beside a `query` parameter, exits `0` where it exited `2`. A declared name the guard cannot
+  spare, and a schema also used in a response, still exit `2`.
+- **From `0` to `2`, from `2` to `0` and from `0` to `1`: a `query` parameter.** A keyword inside a `deepObject` that no
+  rule enforces (`format: uri-reference`) exits `2` where it exited `0`; a `deepObject` map's `additionalProperties`
+  exits `0` where it exited `2`; a `style` that is not one of the four OpenAPI defines for a `query`, or an `explode`
+  that is not a boolean, exits `1` where it exited `0`, as a document fault.
+- **From `0` to `2`: an array inside a `deepObject`.** `uniqueItems` on a list of objects stays unenforced, as in a
+  body, and the doctor names it. Under `query.deep_object_arrays: any`, the array's own keywords (`items`, `minItems`)
+  are named too.
+- **From `0` to `2`: every gap the generated files tell.** `spec:doctor` now reports what a generated file's findings
+  say: a body in a media type the package does not read beside one it reads (a CSV body or a JSON Patch beside JSON, a
+  merge patch over another schema than its sibling), a body that is an array, an array `query` parameter written
+  `pipeDelimited` or with the default style, a required name with a dot, a field of two types at 3.1, a field typed only
+  `null`. Fix the contract where the finding says how, or let the CI step accept exit `2`. A `*` name with no type that
+  is `readOnly` or a top-level name of a `PATCH` no longer counts its `required`, so a contract that exited `2` only for
+  that exits `0`.
+- **From `0` to `2` and from `1` to `2`: a `query` parameter named like a body name.** The build refuses it (see
+  `Contracts the build now refuses`), and the doctor reports it under `Routing outcome`: exit `2`, also where the
+  refused rule set held a document fault, which the doctor leaves out while the build refuses the operation.
+- **From `0` to `2`: a merge patch the one rule set holds to a list.** A merge patch beside a media type that reads a
+  list as written (`application/json` on a `POST` or a `PUT`), and a JSON Patch beside a merge patch, exit `2` where
+  they exited `0`. A merge patch read alone leaves nothing for the doctor to count.
+- **From `0` to `2`: two stricter readings of a form object.** A form body that declares an object beside the names a
+  form nests under it asks for the object's required keys, and for what it makes required through `dependentRequired`,
+  when a form sends only the nested names. The doctor counts both, and says the request is stricter than the contract.
+- **From `0` to `2`: a name typed `array` beside a name below it in a closed form body.** `ids` beside `ids[]` gets a
+  finding that the key check accepts the level the name is delivered at, and the doctor counts it.
+
+#### Run `spec:build` after updating
+
+- **`Drift` until the build runs.** Right after `composer update`, `spec:doctor` reports `Drift` (exit `1`) for every
+  generated controller, request and DTO, since the generated files change. Run `spec:build`, then commit the generated
+  tree if your application commits it.
+- **A request generated on `0.2.0` keeps its old rules until then.** It still refuses `1.0` for a JSON integer, accepts
+  `0.30000000000000004` for a `multipleOf: 0.01` and answers `500` for `1e400` there, accepts the values of a map
+  without judging them, and accepts a JSON `true` for the integer of a body that is JSON and a form, and of a form-only
+  operation. The new rules apply from the next build.
+- **A regenerated file names new classes.** A request imports `UndeclaredKeys`, `WholeNumber`, `MultipleOf` or
+  `CommaLists` from `Gcob\LaraSpecFirst\Validation`, and a parent controller names
+  `Gcob\LaraSpecFirst\Http\SuccessStatus`. They are class names the generated files name, not API for your own code.
+
 ### Added
 
 - **`query.deep_object_arrays` says how a client writes an array inside a `deepObject` query parameter.** OpenAPI leaves
@@ -693,6 +918,9 @@ tags: [versions, conventions, planning]
 
 ### Known limits
 
+Not a Keep a Changelog section, as in `0.1.0`: a release that ships a gap on purpose owes it a line, and each one has a
+card that closes it.
+
 - **A merge patch declared beside a media type that reads a required list as written is held to that list:** beside
   `application/json` or a form, the top-level list on a `POST` or a `PUT`, or on a `PATCH` under `requests.patch` set to
   `as_written`, and the list of a nested object outside an array on every method, since one rule set reads it one way;
@@ -701,13 +929,69 @@ tags: [versions, conventions, planning]
 - **A JSON Patch beside a merge patch is judged by the merge patch's rules, so a JSON Patch document answers `422`;**
   the doctor counts it. Reading, skipping or refusing a body in a media type the package doesn't read, beside one it
   reads, is [#247](https://github.com/Gcob/lara-spec-first/issues/247)'s.
-- **A merge patch declared over another schema than its JSON or form sibling is not read,** and is judged by the
-  sibling's rules on its real content; the doctor counts it. Describe both media types with one schema.
+- **A merge patch declared over another schema than its JSON or form sibling is not read, and the sibling's rules judge
+  it,** stricter where the sibling refuses what the merge patch allows (`{"title": null}` answers `422` though the merge
+  patch's schema allows `null`) and looser where the merge patch states what the sibling does not (its `maxLength: 3` is
+  not applied, so `"abcdef"` answers `200`). The doctor counts it. Describe both media types with one schema.
   [#247](https://github.com/Gcob/lara-spec-first/issues/247) decides whether it should be judged that way at all.
 - **A form body that declares an object beside the names a form nests under it asks for the object's required keys, and
   for what the object makes required through `dependentRequired`, when a form sends only the nested names,** though the
   contract never sees the object then: the request is stricter than the contract, and the doctor counts it.
   [#257](https://github.com/Gcob/lara-spec-first/issues/257) closes it.
+- **A form body that declares a name PHP appends to (`ids[]`) is checked on its first value only.** `ids[]=1&ids[]=abc`
+  for an integer `ids[]` answers `200`, and `validated()` holds `['1']`: the second value is neither judged nor kept.
+  [#174](https://github.com/Gcob/lara-spec-first/issues/174).
+- **A `query` array or object written with `form`, `spaceDelimited` or `pipeDelimited` is checked for presence only.**
+  `?tags=abc` and `?tags=1,abc,3` pass for an array of integers with `maxItems: 2`, and `?tags=1&tags=abc&tags=2` keeps
+  the last value. The generated file names the serialization it read, and the doctor counts it.
+  [#229](https://github.com/Gcob/lara-spec-first/issues/229).
+- **Laravel's `email` rule accepts an address with a comment.** `format: email` answers `200` for
+  `test(comment)@example.com`, which the format refuses. [#167](https://github.com/Gcob/lara-spec-first/issues/167).
+- **An empty string passes where the contract refuses it, in an application that removed `ConvertEmptyStringsToNull`.**
+  An optional integer sent as `""` answers `200` and its DTO property is `0` (`?n=` passes a `minimum: 5` too). With the
+  default middleware, `""` becomes `null` and is refused. [#157](https://github.com/Gcob/lara-spec-first/issues/157).
+- **A body declared only as `application/json; charset=utf-8` is not read as JSON.** The operation gets no request, so a
+  `{}` sent to a body that requires a key reaches the controller; the build says nothing validates it, and the doctor
+  exits `2`. [#177](https://github.com/Gcob/lara-spec-first/issues/177).
+- **A property declared `type: null` accepts any value.** `{"x": 5}` answers `200`; the generated file says `x` states
+  no type, and the doctor counts it. [#203](https://github.com/Gcob/lara-spec-first/issues/203).
+- **A keyword the package ignores on a parent object or on a typed field lets a value through while the generated
+  request says nothing was left unenforced.** `patternProperties` beside `required: [a, code]` accepts `"code": "abc"`,
+  and `not` on a string field accepts the value it refuses. The file says "Nothing was read and left unenforced", where
+  `spec:doctor` names the keyword and exits `2`. [#210](https://github.com/Gcob/lara-spec-first/issues/210) and
+  [#245](https://github.com/Gcob/lara-spec-first/issues/245).
+- **A JSON number too large for a double reaches `validated()` as `INF` on a `number` field with no `multipleOf`.**
+  `{"q": 1e400}` answers `200`; beside a `minimum` it answers `422` with that bound's message, and with a `multipleOf`
+  it always answers `422`. [#213](https://github.com/Gcob/lara-spec-first/issues/213).
+- **A form list of booleans with `uniqueItems` accepts two spellings of one boolean.** `flags[]=true&flags[]=1` answers
+  `200`, where a JSON list has one spelling per boolean. [#197](https://github.com/Gcob/lara-spec-first/issues/197).
+- **Rarer shapes, and findings or messages that say less than they should, are open follow-ups too:**
+  [#166](https://github.com/Gcob/lara-spec-first/issues/166),
+  [#175](https://github.com/Gcob/lara-spec-first/issues/175),
+  [#182](https://github.com/Gcob/lara-spec-first/issues/182),
+  [#184](https://github.com/Gcob/lara-spec-first/issues/184),
+  [#191](https://github.com/Gcob/lara-spec-first/issues/191),
+  [#202](https://github.com/Gcob/lara-spec-first/issues/202),
+  [#209](https://github.com/Gcob/lara-spec-first/issues/209),
+  [#222](https://github.com/Gcob/lara-spec-first/issues/222),
+  [#223](https://github.com/Gcob/lara-spec-first/issues/223),
+  [#226](https://github.com/Gcob/lara-spec-first/issues/226),
+  [#230](https://github.com/Gcob/lara-spec-first/issues/230),
+  [#233](https://github.com/Gcob/lara-spec-first/issues/233),
+  [#234](https://github.com/Gcob/lara-spec-first/issues/234),
+  [#239](https://github.com/Gcob/lara-spec-first/issues/239),
+  [#244](https://github.com/Gcob/lara-spec-first/issues/244),
+  [#246](https://github.com/Gcob/lara-spec-first/issues/246),
+  [#265](https://github.com/Gcob/lara-spec-first/issues/265). Each card says its shape.
+- **What `0.2.0` listed still holds** for [#124](https://github.com/Gcob/lara-spec-first/issues/124),
+  [#127](https://github.com/Gcob/lara-spec-first/issues/127),
+  [#133](https://github.com/Gcob/lara-spec-first/issues/133),
+  [#137](https://github.com/Gcob/lara-spec-first/issues/137),
+  [#140](https://github.com/Gcob/lara-spec-first/issues/140),
+  [#144](https://github.com/Gcob/lara-spec-first/issues/144), [#146](https://github.com/Gcob/lara-spec-first/issues/146)
+  and [#147](https://github.com/Gcob/lara-spec-first/issues/147), **and so does what `0.1.0` listed:** `security` is
+  reported, not enforced; four configuration blocks are inert; there are no response DTO factories, no pagination and no
+  rate limiting.
 
 ## [0.2.0] - 2026-11-15
 
