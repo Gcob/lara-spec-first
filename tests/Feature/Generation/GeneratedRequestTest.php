@@ -24,6 +24,7 @@ use Gcob\LaraSpecFirst\Validation\WholeNumber;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull;
+use Illuminate\Foundation\Http\Middleware\TrimStrings;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
@@ -4608,6 +4609,184 @@ it('refuses an empty string for a required scalar of a nullable body, without Co
     ],
 ]);
 
+// From Laravel 13.44, `numeric` refuses a text with a vertical tab or a form feed, and `min` and `max` follow it: on such
+// a text they compare its length instead of its value. Laravel's `integer` still takes a vertical tab around the digits,
+// so `integer` alone let `?field=%0B999` through a `maximum: 100` there. `numeric` beside it keeps the bounds: from 13.44
+// it refuses the text, and before, `min` and `max` compare the value. Laravel's default `TrimStrings` removes the
+// vertical tab before any rule sees it, so these requests go without it, as an application that removed it sends them.
+it('holds a text integer to its bounds with a vertical tab around the digits, without TrimStrings', function (
+    string $source,
+    string $name,
+    string $text,
+    string $before,
+): void {
+    $bounded = new Schema(types: [SchemaType::Integer], minimum: 2.0, maximum: 100.0);
+    $int32 = new Schema(types: [SchemaType::Integer], format: 'int32');
+    $class = emittedRequestClass($source === 'query'
+        ? new Operation(
+            index: 0,
+            method: HttpMethod::Get,
+            path: PathTemplate::fromString('/things'),
+            operationId: 'listThings',
+            queryParameters: [new QueryParameter('field', $bounded), new QueryParameter('wide', $int32)],
+        )
+        : postWithFormSchema($source, new Schema(
+            types: [SchemaType::Object],
+            properties: ['field' => $bounded, 'wide' => $int32],
+        )));
+
+    TrimStrings::skipWhen(static fn (): bool => true);
+
+    try {
+        [$status, $answer] = $source === 'query'
+            ? sendThroughEmitted($class, 'GET', '?'.$name.'='.rawurlencode($text))
+            : sendThroughEmitted($class, 'POST', parameters: [$name => $text]);
+    } finally {
+        TrimStrings::flushState();
+    }
+
+    $numericRefuses = version_compare(app()->version(), '13.44.0', '>=');
+    $message = $numericRefuses ? 'must be a number.' : $before;
+
+    expect($status)->toBe(422)
+        ->and($answer['errors'] ?? null)->toBe([$name => ["The {$name} field {$message}"]]);
+})->with(['query', 'application/x-www-form-urlencoded', 'multipart/form-data'])->with([
+    'below the minimum, a vertical tab before' => ['field', "\v1", 'must be at least 2.'],
+    'above the maximum, a vertical tab before' => ['field', "\v999", 'must not be greater than 100.'],
+    'above the maximum, a vertical tab after' => ['field', "999\v", 'must not be greater than 100.'],
+    'above the maximum, a space and a vertical tab before' => ['field', " \v999", 'must not be greater than 100.'],
+    'above int32, a vertical tab before' => ['wide', "\v99999999999", 'must not be greater than 2147483647.'],
+]);
+
+// The other side of the same change: in bounds, the text passes up to Laravel 13.43 and `numeric` refuses it from 13.44,
+// as it does for a `number` and a JSON integer. With `TrimStrings`, the default, the rules see `5` on every version.
+it('answers a text integer in bounds with a vertical tab by the Laravel version, and passes it trimmed', function (
+    string $source,
+): void {
+    $bounded = new Schema(types: [SchemaType::Integer], minimum: 2.0, maximum: 100.0);
+    $class = emittedRequestClass($source === 'query'
+        ? new Operation(
+            index: 0,
+            method: HttpMethod::Get,
+            path: PathTemplate::fromString('/things'),
+            operationId: 'listThings',
+            queryParameters: [new QueryParameter('field', $bounded)],
+        )
+        : postWithFormSchema($source, oneField($bounded)));
+    $send = static fn (): array => $source === 'query'
+        ? sendThroughEmitted($class, 'GET', '?field='.rawurlencode("\v5"))
+        : sendThroughEmitted($class, 'POST', parameters: ['field' => "\v5"]);
+
+    $trimmed = $send();
+    TrimStrings::skipWhen(static fn (): bool => true);
+
+    try {
+        $raw = $send();
+    } finally {
+        TrimStrings::flushState();
+    }
+
+    $numericRefuses = version_compare(app()->version(), '13.44.0', '>=');
+    $refused = [422, [
+        'message' => 'The field field must be a number.',
+        'errors' => ['field' => ['The field field must be a number.']],
+    ]];
+
+    expect($trimmed)->toBe([200, ['field' => '5']])
+        ->and($raw)->toBe($numericRefuses ? $refused : [200, ['field' => "\v5"]]);
+})->with(['query', 'application/x-www-form-urlencoded', 'multipart/form-data']);
+
+// `integer` and `numeric` each say what they refuse, as a JSON integer's `WholeNumber` and `numeric` do. The field is
+// optional because a required one stops at "is required." for the empty value.
+it('names both type rules for a text that is no number, in a query and a form', function (
+    string $source,
+    string $query,
+): void {
+    $integer = new Schema(types: [SchemaType::Integer]);
+    $class = emittedRequestClass($source === 'query'
+        ? new Operation(
+            index: 0,
+            method: HttpMethod::Get,
+            path: PathTemplate::fromString('/things'),
+            operationId: 'listThings',
+            queryParameters: [new QueryParameter('field', $integer)],
+        )
+        : postWithFormSchema($source, oneField($integer, required: false)));
+
+    parse_str($query, $fields);
+
+    [$status, $answer] = $source === 'query'
+        ? sendThroughEmitted($class, 'GET', '?'.$query)
+        : sendThroughEmitted($class, 'POST', parameters: $fields);
+
+    expect($status)->toBe(422)
+        ->and($answer['errors'] ?? null)
+        ->toBe(['field' => ['The field field must be an integer.', 'The field field must be a number.']]);
+})->with(['query', 'application/x-www-form-urlencoded', 'multipart/form-data'])->with([
+    'a word' => 'field=abc',
+    'the empty value' => 'field=',
+    'an array' => 'field[]=5',
+]);
+
+// `TrimStrings` trims the whole string a client wrote, and a comma list is split after it (`CommaLists` trims no item),
+// so a vertical tab next to a comma reaches the item's rules in a default application. From Laravel 13.44, `numeric`
+// beside `integer` is what keeps such an item to its bounds.
+it('holds an item of a comma list to its bounds with a vertical tab beside a comma, with TrimStrings', function (
+    string $query,
+    array $upTo1343,
+    array $from1344,
+): void {
+    $ids = new Schema(types: [SchemaType::Array], items: new Schema(
+        types: [SchemaType::Integer],
+        minimum: 2.0,
+        maximum: 100.0,
+    ));
+    $class = emittedRequestClass(new Operation(
+        index: 0,
+        method: HttpMethod::Get,
+        path: PathTemplate::fromString('/things'),
+        operationId: 'listThings',
+        queryParameters: [new QueryParameter(
+            'filter',
+            new Schema(types: [SchemaType::Object], properties: ['ids' => $ids]),
+            style: 'deepObject',
+            explode: true,
+        )],
+    ), new RuleSetOptions(DeepObjectArrays::Comma));
+
+    [$status, $answer] = sendThroughEmitted($class, 'GET', $query);
+
+    expect([$status, $answer['errors'] ?? null])
+        ->toBe(version_compare(app()->version(), '13.44.0', '>=') ? $from1344 : $upTo1343);
+})->with([
+    'above the maximum' => [
+        '?filter[ids]=5,999%0B,7',
+        [422, ['filter.ids.1' => ['The filter.ids.1 field must not be greater than 100.']]],
+        [422, ['filter.ids.1' => ['The filter.ids.1 field must be a number.']]],
+    ],
+    'in bounds' => [
+        '?filter[ids]=50,%0B5',
+        [200, null],
+        [422, ['filter.ids.1' => ['The filter.ids.1 field must be a number.']]],
+    ],
+]);
+
+// A JSON client of an operation that declares only a form is off the contract, and its body is judged by the form's
+// rules. Laravel's `integer` takes `true` (PHP reads it as 1) and `numeric` refuses it, on every version.
+it('refuses a JSON boolean for an integer of an operation that declares only a form', function (string $mediaType): void {
+    $class = emittedRequestClass(postWithFormSchema(
+        $mediaType,
+        oneField(new Schema(types: [SchemaType::Integer]), required: false),
+    ));
+
+    expect(sendThroughEmitted($class, 'POST', json: ['field' => true]))->toBe([422, [
+        'message' => 'The field field must be a number.',
+        'errors' => ['field' => ['The field field must be a number.']],
+    ]])
+        ->and(sendThroughEmitted($class, 'POST', json: ['field' => false])[1]['errors'] ?? null)
+        ->toBe(['field' => ['The field field must be an integer.', 'The field field must be a number.']]);
+})->with(['application/x-www-form-urlencoded', 'multipart/form-data']);
+
 /**
  * A `POST` whose JSON body is a map or an open object, with the `query` parameters beside it.
  *
@@ -5042,7 +5221,7 @@ it('keeps the message of a query parameter its own beside a root map', function 
     [$status, $answer] = sendThroughEmitted($class, 'POST', '?page=abc', ['a' => 1]);
 
     expect($status)->toBe(422)
-        ->and($answer['errors'] ?? null)->toBe(['page' => ['The page field must be an integer.']]);
+        ->and($answer['errors'] ?? null)->toBe(['page' => ['The page field must be an integer.', 'The page field must be a number.']]);
 });
 
 it('types the DTO of a root map beside a query parameter by its values, and emits the value class', function (): void {
@@ -5166,11 +5345,13 @@ it('answers 422 to a JSON client too large for a double on an operation that dec
     'an integer' => [SchemaType::Integer, ['The field field must be an integer.', 'The field field must be a multiple of 2.']],
 ]);
 
-// A text number with a huge exponent reaches a query, a form field and a JSON string alike, and Laravel's `multiple_of`
-// writes out every digit the exponent stands for: `1e200000000` is 200 MB of zeros, a memory fatal that answers `500`,
-// and an exponent PHP cannot hold (`1e99999999999999999999`) threw. The package decides from the digits, so each
-// request takes milliseconds, answers by the contract (`10^n` is a multiple of 2 and never of 3), and stays far below
-// a 128 MB `memory_limit`. A JSON string is no number, so it is `422` for that whatever the divisor.
+// A text number with a huge exponent reaches a query, a form field and a JSON string alike, and Laravel's
+// `multiple_of` writes out every digit the exponent stands for up to Laravel 12.73 and 13.43: `1e200000000` is 200
+// MB of zeros, a memory fatal that answers `500`, and an exponent PHP cannot hold (`1e99999999999999999999`) threw.
+// From 12.74 and 13.44 it refuses both texts in milliseconds, though `10^n` is a multiple of 2. The package decides
+// from the digits, so each request takes milliseconds, answers by the contract (`10^n` is a multiple of 2 and never
+// of 3), and stays far below a 128 MB `memory_limit`. A JSON string is no number, so it is `422` for that whatever
+// the divisor.
 it('judges a text number with a huge exponent exactly, in a query, a form field and a JSON string', function (string $text): void {
     $send = function (int $divisor) use ($text): array {
         $number = new Schema(types: [SchemaType::Number], multipleOf: (float) $divisor);

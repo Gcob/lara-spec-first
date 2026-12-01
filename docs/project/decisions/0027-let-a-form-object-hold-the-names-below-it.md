@@ -23,7 +23,7 @@ tags: [decisions, code-generation, openapi, compatibility]
 > - A form delivers an object only as an array. So in a body read only as a form, `x[b]` typed `object` and `x[b][c]`
 >   are judged by one array without contradiction: the object keeps the rules it has alone, and the nested name keeps
 >   its own, keyed by the path PHP delivers it under (`'x.b' => ['sometimes', 'array']`,
->   `'x.b.c' => ['sometimes', 'integer']`). This holds at any depth and at the top level.
+>   `'x.b.c' => ['sometimes', 'integer', 'numeric']`). This holds at any depth and at the top level.
 > - Four cases keep the collision, each for its own reason: a name typed `array` (its items arrive at the level of the
 >   nested name), a map object (its rule for every other key judges the nested name too), an object that declares the
 >   key a nested name arrives at (two values reach one key), and an object in a body that is JSON as well.
@@ -62,7 +62,7 @@ keeps every rule it has alone, and each nested name keeps its own, keyed by the 
 
 ```php
 'x.b' => ['sometimes', 'array'],
-'x.b.c' => ['sometimes', 'integer'],
+'x.b.c' => ['sometimes', 'integer', 'numeric'],
 ```
 
 `x[b]=abc` and `x[b][c]=abc` answer `422`. The top level is the same (`p` beside `p[s]`): one rule at every depth is

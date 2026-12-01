@@ -220,8 +220,8 @@ with an integer `size` that is a multiple of 5 and a closed object:
 
 ```php
 'page' => ['present', 'array:size,number', 'required_array_keys:size'],
-'page.size' => ['sometimes', 'integer', 'min:1', new MultipleOf('5')],
-'page.number' => ['sometimes', 'integer'],
+'page.size' => ['sometimes', 'integer', 'numeric', 'min:1', new MultipleOf('5')],
+'page.number' => ['sometimes', 'integer', 'numeric'],
 ```
 
 - **The object is closed by its own schema:** `additionalProperties: false` gives `array:size,number`, so
@@ -263,10 +263,10 @@ Laravel's own `Rule::when()` and judge the value only when it is not an array, a
 ```php
 'page' => Rule::when(
     fn (Fluent $input): bool => ! is_array($input->get('page')),
-    ['sometimes', 'integer', 'min:1'],
+    ['sometimes', 'integer', 'numeric', 'min:1'],
     ['array'],
 ),
-'page.size' => ['sometimes', 'integer'],
+'page.size' => ['sometimes', 'integer', 'numeric'],
 ```
 
 `?page=abc` and `?page=0` answer 422 on `page`, `?page=2` passes and `validated('page')` is `'2'`, `?page[size]=3`
@@ -334,10 +334,10 @@ under:
 ```php
 'page' => Rule::when(
     fn (Fluent $input): bool => ! is_array($input->get('page')),
-    ['sometimes', 'integer', 'min:1'],
+    ['sometimes', 'integer', 'numeric', 'min:1'],
     ['array'],
 ),
-'page.size' => ['sometimes', 'integer'],
+'page.size' => ['sometimes', 'integer', 'numeric'],
 ```
 
 `page=abc` and `page[size]=abc` answer 422, `page=2` and `page[size]=3` pass, and no finding is written: both names have
@@ -386,7 +386,7 @@ delivers it under:
 
 ```php
 'x.b' => ['sometimes', 'array'],
-'x.b.c' => ['sometimes', 'integer'],
+'x.b.c' => ['sometimes', 'integer', 'numeric'],
 ```
 
 `x[b]=abc` and `x[b][c]=abc` answer 422, at any depth and at the top level (`p` beside `p[s]`). The object's level is
@@ -562,7 +562,7 @@ its clients write it, once, in `config/lara-spec-first.php`:
 
     ```php
     'filter.ids' => ['sometimes', 'array', 'list', 'min:1', 'max:3'],
-    'filter.ids.*' => ['integer', 'distinct'],
+    'filter.ids.*' => ['integer', 'numeric', 'distinct'],
     ```
 
     **A plain string where the list belongs is refused.** `?filter[ids]=1` and `?filter[ids]=1,2` answer 422 on
@@ -1008,7 +1008,7 @@ one becomes is this table's.
 | Schema                                                  | Laravel rule                                                                                                                                                                                                                                      |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `type: string`                                          | `string`                                                                                                                                                                                                                                          |
-| `type: integer`                                         | `WholeNumber` beside `numeric` in a JSON body, `WholeNumber(acceptsText: true)` beside `numeric` in a body that is JSON and a form, `integer` for a query parameter and a form or multipart field                                                 |
+| `type: integer`                                         | `WholeNumber` beside `numeric` in a JSON body, `WholeNumber(acceptsText: true)` beside `numeric` in a body that is JSON and a form, `integer` beside `numeric` for a query parameter and a form or multipart field                                |
 | `type: number`                                          | `numeric:strict` in a JSON body, `numeric` for a query parameter and a form or multipart field                                                                                                                                                    |
 | `type: boolean`                                         | `boolean:strict` in a JSON body, or `Rule::in(['true', 'false', '1', '0'])` for a query parameter and a form or multipart field                                                                                                                   |
 | `type: array`                                           | `array` and `list`, with the element rules keyed `field.*`                                                                                                                                                                                        |
@@ -1264,8 +1264,13 @@ nothing else gets the `:strict` form of its rule, or `WholeNumber` for an intege
   untyped `enum` of numbers in a JSON body counts because `Rule::in()` compares as text, so it accepts `"1"` and `true`
   for `1`.
 - **A query parameter and a form or multipart field keep the loose rules**, since every value a client on the contract
-  sends there is text. A client that sends JSON to an operation that declares only a form is off-contract: its body is
-  read as JSON and judged by those same rules.
+  sends there is text. An integer there is `integer` beside `numeric`: from Laravel 13.44, `numeric` refuses a text with
+  a vertical tab or a form feed and `min` and `max` then compare its length, while `integer` still takes a vertical tab
+  around the digits, so `numeric` is what keeps the bounds (Laravel's default `TrimStrings` removes a vertical tab at
+  the ends of a value, but not one beside a comma in a `comma` list, which is split after it). A value that is no number
+  at all reads "must be a number" beside "must be an integer", as in a JSON body. A client that sends JSON to an
+  operation that declares only a form is off-contract: its body is read as JSON and judged by those same rules, so a
+  JSON `true` is no integer there.
 - **A form client of an operation that declares only JSON gets the JSON rules.** `age=30` from an HTML form is a 422
   there, where it was a 200: the contract declares no form, so that client is off-contract, and `rules()` is one array.
 - **A body that is JSON and a form at once judges an integer by its exact value, and a JSON client still gets through

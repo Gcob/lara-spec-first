@@ -562,6 +562,22 @@ tags: [versions, conventions, planning]
   the full type of "a body that only a `PATCH` or an optional body sends" says "a partial update", which stays true for
   a merge patch. A generated input DTO changes by that line on the next `spec:build`.
 
+- **An integer read from a query string or a form keeps its `minimum` and `maximum` on Laravel 13.44, where a text with
+  a vertical tab got past them.** From Laravel 13.44, `numeric` refuses a text that holds a vertical tab or a form feed,
+  and `min` and `max` follow it: on such a text they compare its length. Laravel's `integer` still takes a vertical tab
+  around the digits. Laravel's default `TrimStrings` middleware removes one at the ends of a value, but not one beside a
+  comma in a list read with `query.deep_object_arrays: comma`, which is split after it, so in a default app
+  `?filter[ids]=5,999%0B,7` passed a `maximum: 100`, and without `TrimStrings` so did `?limit=%0B99999`. A generated
+  request now gives a query parameter's and a form field's integer `numeric` beside `integer`, as it already gives a
+  JSON integer, so on Laravel 13.44 such a text gets a `422`, "must be a number", in bounds or out. On every Laravel, a
+  JSON client of an operation that declares only a form now gets a `422` for `true` sent as an integer, which `integer`
+  read as `1`, and a value that is no number at all (`abc`, the `null` an empty optional field becomes, an array such as
+  `field[]=5`, `false`) now reads "must be a number" beside "must be an integer". This is a breaking change: on Laravel
+  13.44 a client that sent a vertical tab around an integer in bounds now gets a `422` (beside a comma in a `comma`
+  list, or anywhere without `TrimStrings`), so does a JSON `true` for an integer of a form-only operation on every
+  version, and a request generated before keeps `integer` alone until `spec:build` runs again. This ships
+  [#263](https://github.com/Gcob/lara-spec-first/issues/263).
+
 ### Fixed
 
 - **`spec:build` no longer counts a finding that loses no constraint in its unenforced-constraint warning.** A

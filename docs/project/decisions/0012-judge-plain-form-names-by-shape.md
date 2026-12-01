@@ -62,10 +62,10 @@ the query side:
 ```php
 'page' => Rule::when(
     fn (Fluent $input): bool => ! is_array($input->get('page')),
-    ['sometimes', 'integer', 'min:1'],
+    ['sometimes', 'integer', 'numeric', 'min:1'],
     ['array'],
 ),
-'page.size' => ['sometimes', 'integer'],
+'page.size' => ['sometimes', 'integer', 'numeric'],
 ```
 
 **`dto()` reads the name only when it is not an array.** The generated request lists such names in `SCALAR_NAMES` (not

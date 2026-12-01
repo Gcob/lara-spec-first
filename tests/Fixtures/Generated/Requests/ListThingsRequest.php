@@ -76,11 +76,11 @@ final class ListThingsRequest extends FormRequest
         return [
             'filter' => ['sometimes', 'array', 'required_array_keys:ids'],
             'filter.ids' => ['sometimes', 'array', 'list', 'min:1', 'max:3'],
-            'filter.ids.*' => ['integer'],
+            'filter.ids.*' => ['integer', 'numeric'],
             'meta' => ['sometimes', 'array'],
             'meta.id' => ['sometimes', 'string'],
             'meta.*' => new UndeclaredKeys([1 => ['id']], ['array', 'list']),
-            'meta.*.*' => new UndeclaredKeys([1 => ['id']], ['integer']),
+            'meta.*.*' => new UndeclaredKeys([1 => ['id']], ['integer', 'numeric']),
         ];
     }
 

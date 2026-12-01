@@ -64,8 +64,10 @@ text is judged exactly as before: `42`, `+42` and `-0` pass, and `1.0`, `1e2` an
 one class, and its default is the rule of a JSON-only body, which refuses every string.
 
 **A JSON-only body keeps `new WholeNumber`, and a query parameter and a form or multipart field keep Laravel's
-`integer`.** Every value the last two carry is text, and `integer` is exact for text. Only the body that is JSON and a
-form changes.
+`integer`, with `numeric` beside it.** Every value the last two carry is text, and `integer` is exact for text. From
+Laravel 13.44, `numeric` refuses a vertical tab or a form feed and `min` and `max` compare such a text's length, while
+`integer` still takes a vertical tab around the digits: `numeric` beside it keeps the bounds. Only the body that is JSON
+and a form changes.
 
 **`numeric` goes beside it and `WholeNumber` comes first, with no `bail`,** as in a JSON-only body. Laravel finds the
 number `min`, `max`, `gt` and `lt` compare by the name of a rule, and an object has none. So a value that is no number
@@ -86,7 +88,7 @@ text in `validated()`.
 - A JSON body's integer is `WholeNumber` and its number and boolean are `numeric:strict` and `boolean:strict`, at every
   level of a body that is JSON and nothing else. `WholeNumber` is public API, imported by a generated request, with its
   name frozen like `NullOrAbsent` and `UndeclaredKeys`.
-- A query parameter and a form or multipart field keep the loose `integer` and `numeric`, and a text boolean.
+- A query parameter and a form or multipart field keep `integer` beside `numeric`, and `numeric`, and a text boolean.
 - A form client of an operation that declares only JSON gets the JSON rules.
 - A list with `uniqueItems` compares integers and numbers by value (`distinct`), and keeps `distinct:strict` for strings
   and booleans. A form's boolean has two spellings, `"true"` and `"1"`, which `distinct:strict` calls two elements: a

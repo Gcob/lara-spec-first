@@ -2104,12 +2104,16 @@ final readonly class RuleSetBuilder
                     // `WholeNumber` compares the float itself. `numeric` goes beside it because Laravel finds the number
                     // `min`, `max`, `gt` and `lt` compare by the name of a rule, and an object has none. A form's text is
                     // a string, never a float, so beside a form `acceptsText` lets that string through, as `integer` does.
+                    // A query string's and a form's text is judged by Laravel's `integer`, which is exact for text, with
+                    // `numeric` beside it too: from Laravel 13.44 `numeric` refuses a vertical tab or a form feed and `min`
+                    // and `max` follow it (they compare such a text's length), while `integer` still takes a vertical tab
+                    // around the digits. Beside `numeric` the bounds hold on every version.
                     if ($walk->strictJson()) {
                         array_push($rules, new WholeNumber, 'numeric');
                     } elseif ($walk->mixedBody) {
                         array_push($rules, new WholeNumber(acceptsText: true), 'numeric');
                     } else {
-                        $rules[] = 'integer';
+                        array_push($rules, 'integer', 'numeric');
                     }
 
                     self::numberRules($schema, $rules, $handled);
@@ -3298,9 +3302,10 @@ final readonly class RuleSetBuilder
     /**
      * What an integer's or a number's own keywords become.
      *
-     * Beside `integer` or `numeric`, `min` and `max` compare the value, and `gt` and `lt` take a number as readily as a
-     * field name. `multipleOf` is the package's `MultipleOf` on every field, which decides from the number's digits
-     * where Laravel's `multiple_of` writes out every digit of an exponent or throws.
+     * Beside `numeric`, which every integer and number carries, `min` and `max` compare the value of whatever it takes,
+     * and `gt` and `lt` take a number as readily as a field name. `multipleOf` is the package's `MultipleOf` on every
+     * field, which decides from the number's digits where Laravel's `multiple_of` writes out every digit of an exponent
+     * or throws up to Laravel 12.73 and 13.43, and from 12.74 and 13.44 refuses an exponent outside `[-1000, 1000]`.
      *
      * @param  list<string|InRule|MultipleOf|NullOrAbsent|WholeNumber>  $rules
      * @param  list<string>  $handled

@@ -53,10 +53,10 @@ apply when the value is not an array, the array PHP builds stands in for the nes
 ```php
 'page' => Rule::when(
     fn (Fluent $input): bool => ! is_array($input->get('page')),
-    ['sometimes', 'integer', 'min:1'],
+    ['sometimes', 'integer', 'numeric', 'min:1'],
     ['array'],
 ),
-'page.size' => ['sometimes', 'integer'],
+'page.size' => ['sometimes', 'integer', 'numeric'],
 ```
 
 `?page=abc` and `?page=0` answer `422` on `page`, `?page=2` passes and `validated('page')` carries it, and
