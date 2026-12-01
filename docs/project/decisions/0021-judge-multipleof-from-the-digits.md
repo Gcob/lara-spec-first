@@ -201,10 +201,10 @@ keyed `multiple_of` or `<field>.multiple_of`, and the `failed()` entry are what 
 - **From Laravel 12.74 and 13.44 this departs from `multiple_of` on an exponent outside `[-1000, 1000]`, and from 13.44
   on a text with a vertical tab around the digits.** `1e1001` by 2 passes here and `multiple_of` refuses it, as it does
   `0e1001`, whatever the value: the contract accepts both, so this rule keeps judging them. `\v4` by 2 passes here
-  (Laravel's trim reads 4), while `numeric` beside it reports the text from 13.44, and an `integer` beside it takes it
-  on every version. A test per departure names the versions on each side (the vertical tab test compares `multiple_of`
-  beside `numeric` up to 13.43 and from 13.44), and the seeded test compares with Laravel's arithmetic with the range
-  lifted.
+  (Laravel's trim reads 4), while `numeric` beside it reports the text from 13.44 (a generated integer field carries
+  `numeric` as well as `integer`, which alone takes it on every version). A test per departure names the versions on
+  each side (the vertical tab test compares `multiple_of` beside `numeric` up to 13.43 and from 13.44), and the seeded
+  test compares with Laravel's arithmetic with the range lifted.
 - **The arithmetic is the package's.** A seeded test against Laravel's `multiple_of` pins it, and a change to how the
   rule reads a number has to keep that test green. A request generated before keeps `multiple_of` until the next
   `spec:build`.

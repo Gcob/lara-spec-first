@@ -9,7 +9,7 @@ of what the package does and the last check before a release: if the demo breaks
 ```bash
 just demo 0.2                      # the 0.2 demo, against 0.2.* from Packagist
 just demo 0.2 --keep               # the same, and keep the app to open afterwards
-just demo 0.3 release/0.3.0        # a minor not released yet: name the local branch to test
+just demo 0.3 my-branch            # a branch of this checkout, installed as a release would ship
 ```
 
 `just demo` is the way to run it on your machine: it needs only Docker with Compose and `just`. It builds the
@@ -38,10 +38,9 @@ old app as it was, and prints no "kept" line.
 
 CI does not use the container. The workflow in `.github/workflows/demo.yml` installs Hurl, runs `demo/run.sh` natively
 on every folder when `demo/`, `src/`, `config/` or `composer.json` changes, and runs it every Monday. To do the same on
-your machine, `demo/run.sh 0.2` (or `demo/run.sh 0.3 release/0.3.0`, or `demo/run.sh 0.2 --keep`) needs `php`,
-`composer`, `curl`, `git`, `tar` and Hurl (`brew install hurl` on macOS, or
-[another way](https://hurl.dev/docs/installation.html)) on the `PATH`, with PHP's `pdo_sqlite` extension, and the
-network for Packagist.
+your machine, `demo/run.sh 0.2` (or `demo/run.sh 0.3 my-branch`, or `demo/run.sh 0.2 --keep`) needs `php`, `composer`,
+`curl`, `git`, `tar` and Hurl (`brew install hurl` on macOS, or [another way](https://hurl.dev/docs/installation.html))
+on the `PATH`, with PHP's `pdo_sqlite` extension, and the network for Packagist.
 
 A branch is installed from an archive of the branch made with `git archive`, which leaves out what a tag leaves out
 (`export-ignore` in `.gitattributes`), so only committed work is tested and the package is what a release ships. A

@@ -40,15 +40,22 @@ build does with the part, and what it deliberately leaves to the project.
 
 ## One operation, one media type
 
-**A request body declares one media type, and an operation declaring two different shapes is a build error naming
-both.** Not a precedence rule, and not a media type this package picked for everybody.
+**A request body declares one media type, and an operation declaring two different shapes in two media types the package
+reads is a build error naming both.** Not a precedence rule, and not a media type this package picked for everybody.
 
 The reason is the rule set. One operation generates one `rules()`, and
-[nothing rewrites it per request](./code-generation/request-validation.md#nothing-rewrites-the-rule-set), so two media
-types carrying two schemas is two rule sets the generated class cannot both hold. Reading one and reporting the other
-would serve half the contract under a `200`, which is the outcome [rule 2](./openapi-support.md#the-four-rules) exists
-against. The build refuses instead, the same shape as
+[nothing rewrites it per request](./code-generation/request-validation.md#nothing-rewrites-the-rule-set), so two read
+media types carrying two schemas is two rule sets the generated class cannot both hold. Reading one and reporting the
+other would serve half the contract under a `200`, which is the outcome [rule 2](./openapi-support.md#the-four-rules)
+exists against, and it is why the build refuses them. The refusal has the same shape as
 [a field named twice](./code-generation/request-validation.md#a-name-declared-twice-is-refused).
+
+**One exception: a merge patch over another schema than the media type beside it.** The build does not refuse it. It
+reads the other media type, leaves the merge patch unread and reports it, and the other media type's rules judge a merge
+patch body. That costs in both directions: a `title` that the merge patch's schema lets be `null` answers `422` when the
+other schema says `string`, and a keyword only the merge patch's schema states is not applied (its `maxLength: 3` lets
+`"abcdef"` through with a `200`). `spec:doctor` counts the operation, and the changelog lists it under `Known limits`.
+Describe both media types with one schema to have them judged alike.
 
 **Two media types pointing at one schema are not a conflict.** `application/json` and
 `application/x-www-form-urlencoded` over the same `$ref` produce one rule set that serves both, because the generated
