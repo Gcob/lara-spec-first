@@ -220,8 +220,8 @@ Every move of the exit code is major, in either direction. A CI step that gates 
 - **From `0` to `2`: an array inside a `deepObject`.** `uniqueItems` on a list of objects stays unenforced, as in a
   body, and the doctor names it. Under `query.deep_object_arrays: any`, the array's own keywords (`items`, `minItems`)
   are named too.
-- **From `0` to `2`: every gap the generated files tell.** `spec:doctor` now reports what a generated file's findings
-  say: a body in a media type the package does not read, alone (`application/xml`, `text/csv`,
+- **From `0` to `2`, and from `2` to `0`: every gap the generated files tell.** `spec:doctor` now reports what a
+  generated file's findings say: a body in a media type the package does not read, alone (`application/xml`, `text/csv`,
   `application/json; charset=utf-8`) or beside one it reads (a CSV body or a JSON Patch beside JSON, a merge patch over
   another schema than its sibling), a body that is an array, an array `query` parameter written `pipeDelimited` or with
   the default style, a required name with a dot, a field of two types at 3.1, a field typed only `null`. Fix the
@@ -241,7 +241,7 @@ Every move of the exit code is major, in either direction. A CI step that gates 
 
 #### Run `spec:build` after updating
 
-- **`Drift` until the build runs.** Right after `composer update`, `spec:doctor` reports `Drift` (exit `1`) for every
+- **`Drift` until the build runs.** Right after the upgrade, `spec:doctor` reports `Drift` (exit `1`) for every
   generated controller, request and DTO, since the generated files change. Run `spec:build`, then commit the generated
   tree if your application commits it.
 - **A request generated on `0.2.0` keeps its old rules until then.** It still refuses `1.0` for a JSON integer, accepts
@@ -928,6 +928,8 @@ card that closes it.
   `as_written`, and the list of a nested object outside an array on every method, since one rule set reads it one way;
   the doctor counts each held name. Declare the merge patch alone to read it as a partial document, nested objects
   included; on a `PATCH`, `requests.patch` set to `partial` lifts the top-level list only.
+  [#247](https://github.com/Gcob/lara-spec-first/issues/247) decides whether a media type is judged by another's rules
+  at all.
 - **A JSON Patch beside a merge patch is judged by the merge patch's rules, so a JSON Patch document answers `422`;**
   the doctor counts it. Reading, skipping or refusing a body in a media type the package doesn't read, beside one it
   reads, is [#247](https://github.com/Gcob/lara-spec-first/issues/247)'s.
@@ -970,10 +972,11 @@ card that closes it.
   it always answers `422`. [#213](https://github.com/Gcob/lara-spec-first/issues/213).
 - **A form list of booleans with `uniqueItems` accepts two spellings of one boolean.** `flags[]=true&flags[]=1` answers
   `200`, where a JSON list has one spelling per boolean. [#197](https://github.com/Gcob/lara-spec-first/issues/197).
-- **A form feed around the digits of a bounded `integer` or `number` answers `500` where `422` is due, on Laravel 12.x
-  and 13.0.** In an application without `TrimStrings`, and inside a comma list in a default one, Laravel's size rule
-  hands the text to brick/math, which throws; from Laravel 13.44 `numeric` refuses the text first and the answer is
-  `422`. [#265](https://github.com/Gcob/lara-spec-first/issues/265).
+- **A form feed around the digits of a bounded `integer` or `number` answers `500` where `422` is due, measured on
+  Laravel 12.55, 12.74 and 13.0.** 13.43 answers `422`, and the versions between 13.0 and 13.43 were not measured. In an
+  application without `TrimStrings`, and inside a comma list in a default one, Laravel's size rule hands the text to
+  brick/math, which throws; from Laravel 13.44 `numeric` refuses the text first and the answer is `422`.
+  [#265](https://github.com/Gcob/lara-spec-first/issues/265).
 - **Rarer shapes, and findings or messages that say less than they should, are open follow-ups too:**
   [#166](https://github.com/Gcob/lara-spec-first/issues/166),
   [#175](https://github.com/Gcob/lara-spec-first/issues/175),
