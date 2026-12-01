@@ -908,6 +908,8 @@ none of the names it requires either, since RFC 7396 merges it into the stored o
 [partial type](#a-partial-update-takes-the-partial-type), whose nested objects are partial too. A value that is sent is
 judged as the schema says: `null` for a property the schema does not allow it for is refused, though RFC 7396 reads
 `null` as removing the key.
+[ADR 0028](../../project/decisions/0028-read-the-nested-objects-of-a-merge-patch-as-partial.md) holds the reasoning for
+the nested objects.
 
 **A nested object reads its list as empty, outside an array.** An object in an array's items is a whole value, since RFC
 7396 replaces an array, and keeps its list, and so does every object below it. A map's value object and each level of a

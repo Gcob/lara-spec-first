@@ -556,7 +556,8 @@ tags: [versions, conventions, planning]
   optional body; and a schema or an inline property named like a nested partial type (`AddressPartial` beside an
   `Address` a merge patch reaches, or `schedule_partial` beside `schedule`) now stops the build, as one named like a
   body's partial type does. The reasoning is in
-  [ADR 0026](./docs/project/decisions/0026-read-a-patch-body-by-its-media-type-then-the-app.md).
+  [ADR 0026](./docs/project/decisions/0026-read-a-patch-body-by-its-media-type-then-the-app.md) and
+  [ADR 0028](./docs/project/decisions/0028-read-the-nested-objects-of-a-merge-patch-as-partial.md).
 - **The partial DTO's findings no longer name the method.** "A `PATCH` reads it" is now "A partial update reads it", and
   the full type of "a body that only a `PATCH` or an optional body sends" says "a partial update", which stays true for
   a merge patch. A generated input DTO changes by that line on the next `spec:build`.
