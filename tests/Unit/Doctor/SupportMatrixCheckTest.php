@@ -588,18 +588,17 @@ it('says a counted stricter case asks for names the contract lets a client leave
         properties: ['x[b]' => new Schema(types: [SchemaType::Object]), 'x[b][c]' => $integer, 'y' => $integer],
         dependentRequired: ['x[b]' => ['y']],
     );
-    $patch = new Schema(types: [SchemaType::Object], properties: [
-        'address' => new Schema(types: [SchemaType::Object], properties: ['city' => $integer], required: ['city']),
-    ]);
+    $patch = new Schema(types: [SchemaType::Object], properties: ['city' => $integer], required: ['city']);
 
     $formOpening = static fn (string $names): string => 'post /things asks for names a form may leave out when it sends only the names nested under an object: '.$names.'.';
 
     return [
         'a form object that requires a key' => [[$form => $formBody], $formOpening('`x[b].d`'), 'merge patch'],
         'a form object that makes a name required' => [[$form => $trigger], $formOpening('`y`'), 'merge patch'],
-        'a merge patch' => [
-            ['application/merge-patch+json' => $patch],
-            'post /things asks for names a JSON merge patch (RFC 7396) may leave out: `address.city`.',
+        // One rule set reads the list as `application/json` does, and the merge patch beside it may leave a name out.
+        'a merge patch beside application/json' => [
+            ['application/json' => $patch, 'application/merge-patch+json' => $patch],
+            'post /things asks for names a JSON merge patch (RFC 7396) may leave out: `city`.',
             'a form may leave out',
         ],
         // Read as the form's: a merge patch declared over another schema is no part of the rules.

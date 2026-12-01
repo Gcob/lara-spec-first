@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Gcob\LaraSpecFirst\Generation;
 
+use Closure;
 use Gcob\LaraSpecFirst\Contract\DocumentPointer;
 use Gcob\LaraSpecFirst\Contract\Schema;
 use Gcob\LaraSpecFirst\Generation\Exceptions\ConflictingInputException;
@@ -22,8 +23,15 @@ use Gcob\LaraSpecFirst\Generation\Exceptions\UnusableNameException;
  * response DTO (#39).
  *
  * **Two types per body, always.** The full one and the `Partial`, even when they are identical, because a class that
- * exists only under a condition is a class a developer has to check for before importing. Only the body's root has a
- * partial: a nested object inside a partial update (a `PATCH`, or a merge patch) stays complete.
+ * exists only under a condition is a class a developer has to check for before importing. The root is the only object
+ * with a partial of its own, except where a JSON merge patch reaches a nested object: RFC 7396 merges it into the
+ * stored one, so the rules ask none of its names, and it has a partial type wherever the merge patch holds it outside
+ * an array's items (an array replaces its items whole, so an item keeps the full type). A nested object inside any
+ * other partial update (a `PATCH`) stays complete.
+ *
+ * **One class serves every reader.** A schema's partial type that a merge patch reaches is partial all the way down for
+ * a `PATCH` that reads it too, in whichever order the operations are met: the plan is made again, with that class known
+ * to be deep, when it turns out to be one.
  *
  * **Built before it is written.** One planner per build, so that a refusal costs nothing: no file exists yet when two
  * schemas turn out to share a name.
@@ -53,6 +61,27 @@ final class InputDtoPlanner extends DtoPlanner
     private array $readBy = [];
 
     private bool $multipart = false;
+
+    /**
+     * Whether the class being built holds its nested objects as partial types: it is read by a merge patch, or it is
+     * one a merge patch holds.
+     */
+    private bool $deep = false;
+
+    /**
+     * The label of the merge patch whose body is being planned, or null for any other operation.
+     */
+    private ?string $merging = null;
+
+    /**
+     * The partial types that hold their nested objects as partial types whoever reads them, by name: what the plan
+     * learns on a pass and applies to the next.
+     *
+     * @var array<string, true>
+     */
+    private array $forcedDeep = [];
+
+    private bool $replan = false;
 
     protected function suffix(): string
     {
@@ -114,7 +143,25 @@ final class InputDtoPlanner extends DtoPlanner
         string $naming,
         bool $named,
     ): string {
+        // Why: a nested object of a partial type that holds its nested objects as partial types is a partial type too,
+        // and `inItems()` turns that off for what a list holds, which a merge patch replaces whole.
+        if ($this->deep) {
+            return $this->register($base.'PartialInputDto', true, $written, $merged, $position, $base, $origin, $naming, $named, deep: true);
+        }
+
         return $this->register($shortName, false, $written, $merged, $position, $base, $origin, $naming, $named);
+    }
+
+    protected function inItems(Closure $type): InputDtoType
+    {
+        $outer = $this->deep;
+        $this->deep = false;
+
+        try {
+            return $type();
+        } finally {
+            $this->deep = $outer;
+        }
     }
 
     /**
@@ -126,9 +173,20 @@ final class InputDtoPlanner extends DtoPlanner
      */
     public function plan(array $requests): InputDtoPlan
     {
-        foreach ($requests as $request) {
-            $this->root($request);
-        }
+        // Why: whether a partial type holds partial types depends on every operation that reaches it, and the first to
+        // reach it may be a `PATCH` that does not ask. A pass that finds a class built shallow and needed deep is
+        // repeated knowing it, so the classes do not depend on the order of the document.
+        do {
+            $this->registry = [];
+            $this->readers = [];
+            $this->requests = [];
+            $this->readBy = [];
+            $this->replan = false;
+
+            foreach ($requests as $request) {
+                $this->root($request);
+            }
+        } while ($this->replan);
 
         $dtos = [];
 
@@ -142,6 +200,8 @@ final class InputDtoPlanner extends DtoPlanner
                 $entry['naming'],
                 $entry['findings'],
                 $this->requests[$shortName] ?? [],
+                $entry['deep'],
+                $entry['mergedBy'],
             );
         }
 
@@ -232,8 +292,9 @@ final class InputDtoPlanner extends DtoPlanner
 
         $named = $name !== null;
         $unchecked = $request->rules->uncheckedNames;
+        $this->merging = $request->rules->partialNested ? $this->identity : null;
         $full = $this->register($base.'InputDto', false, $written, $merged, $position, $base, $origin, $naming, $named, $unchecked);
-        $partial = $this->register($base.'PartialInputDto', true, $written, $merged, $position, $base, $origin, $naming, $named, $unchecked);
+        $partial = $this->register($base.'PartialInputDto', true, $written, $merged, $position, $base, $origin, $naming, $named, $unchecked, $request->rules->partialNested);
 
         // A partial update reads the partial type (the rule set decides which body is one, so the rules and the DTO
         // answer the same question), and so does a body that may be absent entirely: there every property may be missing.
@@ -254,6 +315,8 @@ final class InputDtoPlanner extends DtoPlanner
      *                                            sends them (it has no rule for the name, or the array a form builds
      *                                            for the names nested under it stands in for the one it has), by the
      *                                            reason. Only a root has any
+     * @param  bool  $deep  whether a merge patch asks for this type, which then holds its nested objects as partial
+     *                      types (a class a merge patch reached on an earlier pass is one whoever asks)
      * @return string the short name
      *
      * @throws UnusableNameException
@@ -270,7 +333,10 @@ final class InputDtoPlanner extends DtoPlanner
         string $naming,
         bool $named,
         array $unchecked = [],
+        bool $deep = false,
     ): string {
+        $deep = $partial && ($deep || isset($this->forcedDeep[$shortName]));
+
         if (isset($this->registry[$shortName])) {
             $existing = $this->registry[$shortName];
 
@@ -305,11 +371,22 @@ final class InputDtoPlanner extends DtoPlanner
             // check is optional for all, whichever got here first.
             $this->hedge($shortName, $unchecked);
 
+            if ($deep && ! $existing['deep']) {
+                $this->forcedDeep[$shortName] = true;
+                $this->replan = true;
+            }
+
+            if ($deep) {
+                $this->markMerged($shortName);
+            }
+
             return $shortName;
         }
 
         $this->registry[$shortName] = [
             'partial' => $partial,
+            'deep' => $deep,
+            'mergedBy' => [],
             'named' => $named,
             'multipart' => $this->multipart,
             'schema' => $merged,
@@ -320,6 +397,13 @@ final class InputDtoPlanner extends DtoPlanner
             'properties' => [],
             'findings' => [],
         ];
+
+        if ($deep) {
+            $this->markMerged($shortName);
+        }
+
+        $outer = $this->deep;
+        $this->deep = $deep;
 
         $properties = [];
         $claimed = [];
@@ -430,9 +514,33 @@ final class InputDtoPlanner extends DtoPlanner
                 .'may validate them and `validated()` holds them.';
         }
 
+        $this->deep = $outer;
         $this->registry[$shortName]['properties'] = $properties;
 
         return $shortName;
+    }
+
+    /**
+     * Record that the merge patch being planned reads this partial type or holds it, and each partial type it holds in
+     * turn: a class met again is not built again, so what it holds is reached through it.
+     */
+    private function markMerged(string $shortName): void
+    {
+        $entry = $this->registry[$shortName];
+
+        if ($this->merging === null || in_array($this->merging, $entry['mergedBy'], true)) {
+            return;
+        }
+
+        $this->registry[$shortName]['mergedBy'][] = $this->merging;
+
+        foreach ($entry['properties'] as $property) {
+            for ($type = $property->type; $type !== null; $type = $type->item) {
+                if ($type->class !== null && $this->registry[$type->class]['deep']) {
+                    $this->markMerged($type->class);
+                }
+            }
+        }
     }
 
     /**

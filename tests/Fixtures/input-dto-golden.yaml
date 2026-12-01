@@ -9,6 +9,10 @@
 #
 # `Address` recurses into itself, so the DTO has to point at its own class
 # instead of building one.
+#
+# `updateHome` is a JSON merge patch, the one body whose nested objects have
+# partial types of their own: `address` is `AddressPartialInputDto`, which
+# nothing reads directly, and `rooms`, a list, keeps the full type of its items.
 openapi: 3.1.0
 info:
   title: Fixture API
@@ -36,6 +40,30 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/NewUser'
+      responses:
+        '200': { description: Updated }
+  /users/{id}/home:
+    patch:
+      operationId: updateHome
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              required: [label, address]
+              properties:
+                label: { type: string }
+                address: { $ref: '#/components/schemas/Address' }
+                rooms:
+                  type: array
+                  items:
+                    type: object
+                    required: [name]
+                    properties:
+                      name: { type: string }
       responses:
         '200': { description: Updated }
 components:

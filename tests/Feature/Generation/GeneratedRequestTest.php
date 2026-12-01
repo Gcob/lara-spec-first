@@ -9,6 +9,7 @@ use Gcob\LaraSpecFirst\Contract\QueryParameter;
 use Gcob\LaraSpecFirst\Contract\RequestBody;
 use Gcob\LaraSpecFirst\Contract\Schema;
 use Gcob\LaraSpecFirst\Contract\SchemaType;
+use Gcob\LaraSpecFirst\Data\Optional;
 use Gcob\LaraSpecFirst\Generation\DeepObjectArrays;
 use Gcob\LaraSpecFirst\Generation\FormRequestEmitter;
 use Gcob\LaraSpecFirst\Generation\InputDtoEmitter;
@@ -5263,14 +5264,15 @@ it('answers 422 to a map value too large for a double', function (): void {
 });
 
 /**
- * An operation whose body is a person: `name` is required and not nullable, `age` is optional, and an `address` needs
- * both of its keys.
+ * An operation whose body is a person: `name` is required and not nullable, `age` is optional, and an `address`, or
+ * each of the `homes` in a list, needs both of its keys.
  *
  * @param  list<string>  $mediaTypes  one schema, read by every media type
  */
 function personBody(HttpMethod $method, array $mediaTypes): Operation
 {
     $text = new Schema(types: [SchemaType::String]);
+    $address = new Schema(types: [SchemaType::Object], properties: ['city' => $text, 'street' => $text], required: ['city', 'street']);
 
     return new Operation(
         index: 0,
@@ -5282,7 +5284,8 @@ function personBody(HttpMethod $method, array $mediaTypes): Operation
             properties: [
                 'name' => $text,
                 'age' => new Schema(types: [SchemaType::Integer]),
-                'address' => new Schema(types: [SchemaType::Object], properties: ['city' => $text, 'street' => $text], required: ['city', 'street']),
+                'address' => $address,
+                'homes' => new Schema(types: [SchemaType::Array], items: $address),
             ],
             required: ['name'],
         )), true),
@@ -5290,7 +5293,7 @@ function personBody(HttpMethod $method, array $mediaTypes): Operation
 }
 
 // A merge patch is a partial document (RFC 7396): nothing is required of a top-level key, whatever the method, and a
-// value is judged when it is sent. The nested object keeps its list, which the doctor counts.
+// value is judged when it is sent.
 it('answers a merge patch as a partial JSON body through the kernel', function (
     HttpMethod $method,
     array $mediaTypes,
@@ -5313,7 +5316,6 @@ it('answers a merge patch as a partial JSON body through the kernel', function (
         'null for a name that is not nullable' => [...$patch, '{"name":null}', 422, ['name'], null],
         'no content, for a required body' => [...$patch, '', 422, ['body'], null],
         'a POST with an empty object' => [HttpMethod::Post, ['application/merge-patch+json'], 'application/merge-patch+json', '{}', 200, [], []],
-        'a nested object without a name it requires' => [...$patch, '{"address":{"city":"x"}}', 422, ['address'], null],
         'a JSON Patch beside a merge patch' => [
             HttpMethod::Patch,
             ['application/json-patch+json', 'application/merge-patch+json'],
@@ -5324,6 +5326,95 @@ it('answers a merge patch as a partial JSON body through the kernel', function (
             null,
         ],
     ];
+});
+
+/**
+ * An operation whose merge patch body holds a map of objects, each requiring a `label`.
+ */
+function mapMergePatchBody(): Operation
+{
+    $text = new Schema(types: [SchemaType::String]);
+
+    return new Operation(
+        index: 0,
+        method: HttpMethod::Patch,
+        path: PathTemplate::fromString('/boards/{id}'),
+        operationId: 'changeBoard',
+        requestBody: new RequestBody(['application/merge-patch+json' => new Schema(
+            types: [SchemaType::Object],
+            properties: [
+                'tags' => new Schema(
+                    types: [SchemaType::Object],
+                    additionalPropertiesSchema: new Schema(types: [SchemaType::Object], properties: ['label' => $text, 'color' => $text], required: ['label']),
+                ),
+            ],
+        )], true),
+    );
+}
+
+// RFC 7396 merges a nested object into the stored one, so a client may send it without a name its schema requires, and
+// `dto()` carries what was sent: the rules and the DTO read the object the same way, or `from()` would read a key that is
+// not there.
+it('answers a nested object of a merge patch as partial through the kernel', function (
+    Operation $operation,
+    array $mediaTypes,
+    string $content,
+    int $status,
+    array $errorKeys,
+    ?array $dto,
+): void {
+    $class = emittedRequestClass($operation);
+
+    expect(dtoForContentType($class, $mediaTypes[0], $content))->toBe([$status, $errorKeys, $dto]);
+})->with(function (): array {
+    $merge = ['application/merge-patch+json'];
+    $patch = personBody(HttpMethod::Patch, $merge);
+    $recursion = extractFixture('merge-patch-recursion.yaml')[0];
+    $board = mapMergePatchBody();
+
+    return [
+        'a nested object without the names it requires' => [$patch, $merge, '{"address":{"city":"x"}}', 200, [], ['address' => ['city' => 'x']]],
+        'an empty nested object' => [$patch, $merge, '{"address":{}}', 200, [], ['address' => []]],
+        'a nested value the schema refuses' => [$patch, $merge, '{"address":{"city":3}}', 422, ['address.city'], null],
+        'null for a nested name that is not nullable' => [$patch, $merge, '{"address":{"city":null}}', 422, ['address.city'], null],
+        'a nested object that is not an object' => [$patch, $merge, '{"address":"x"}', 422, ['address'], null],
+        // A list is replaced whole, so each item is a complete value and keeps its list.
+        'an object in a list' => [$patch, $merge, '{"homes":[{"city":"x"}]}', 422, ['homes.0'], null],
+        // Beside `application/json`, which reads the list as written, the nested object keeps it.
+        'JSON and a merge patch over one schema' => [
+            personBody(HttpMethod::Patch, ['application/json', 'application/merge-patch+json']), $merge, '{"address":{"city":"x"}}', 422, ['address'], null,
+        ],
+        'the value object of a map, without its label' => [$board, $merge, '{"tags":{"a":{}}}', 200, [], ['tags' => ['a' => []]]],
+        'the value object of a map, with another name' => [$board, $merge, '{"tags":{"a":{"color":"red"}}}', 200, [], ['tags' => ['a' => ['color' => 'red']]]],
+        'a level of a recursion, without its name' => [$recursion, $merge, '{"parent":{}}', 200, [], ['parent' => []]],
+        'two levels of a recursion, the lower with its name' => [
+            $recursion, $merge, '{"parent":{"parent":{"name":"x"}}}', 200, [], ['parent' => ['parent' => ['name' => 'x']]],
+        ],
+        // An item is a complete value, and so is each object below it.
+        'an item of the children of a recursion' => [$recursion, $merge, '{"children":[{"parent":{}}]}', 422, ['children.0', 'children.0.parent'], null],
+    ];
+});
+
+it('carries Optional in dto() for a name a nested object of a merge patch did not send', function (): void {
+    $class = emittedRequestClass(personBody(HttpMethod::Patch, ['application/merge-patch+json']));
+
+    Route::post('/_generated/nested-optional', fn () => response()->json([
+        'street' => app($class)->dto()->address->street instanceof Optional,
+        'city' => app($class)->dto()->address->city,
+    ]));
+
+    $response = app(HttpKernel::class)->handle(Request::create(
+        '/_generated/nested-optional',
+        'POST',
+        [],
+        [],
+        [],
+        ['HTTP_ACCEPT' => 'application/json', 'CONTENT_TYPE' => 'application/merge-patch+json'],
+        '{"address":{"city":"x"}}',
+    ));
+
+    expect($response->getStatusCode())->toBe(200)
+        ->and(json_decode((string) $response->getContent(), true))->toBe(['street' => true, 'city' => 'x']);
 });
 
 // `requests.patch` is the application's answer for a `PATCH` whose media type says nothing: `partial` is the default, and

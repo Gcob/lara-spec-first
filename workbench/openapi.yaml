@@ -188,9 +188,11 @@ paths:
         # A JSON merge patch (RFC 7396): the media type says the body is a
         # partial document, so the required list is read as empty whatever
         # `requests.patch` says, on any method. `name` is required in the
-        # schema and `{}` still passes; `{"name": 3}` answers 422. Read the
-        # generated request's Findings block for the sentence, and `dto()` for
-        # the partial type.
+        # schema and `{}` still passes; `{"name": 3}` answers 422. `links` is a
+        # nested object: a merge patch merges it, so `{"links": {"mastodon":
+        # "@ada"}}` passes without `website`, and `dto()->links` is a partial
+        # type of its own. Read the generated request's Findings block for the
+        # sentence, and `dto()` for the partial type.
         patch:
             operationId: patchAuthor
             summary: Change part of a post's author
@@ -211,6 +213,16 @@ paths:
                                 bio:
                                     type: string
                                     maxLength: 500
+                                links:
+                                    type: object
+                                    required: [website]
+                                    properties:
+                                        website:
+                                            type: string
+                                            maxLength: 200
+                                        mastodon:
+                                            type: string
+                                            maxLength: 100
             responses:
                 '200': { description: Updated }
 

@@ -117,25 +117,69 @@ final readonly class InputDtoEmitter extends DtoEmitter
     private function findings(PlannedInputDto $dto): array
     {
         $findings = [$dto->naming];
+        $readByMerge = array_values(array_intersect($dto->readers, $dto->mergedBy));
+        $heldByMerge = $dto->mergedBy !== [] && $readByMerge === [];
 
         if ($dto->partial) {
-            $findings[] = 'The partial type: every property is `Optional`, and `toArray()` leaves out the '
-                .'ones the client did not send. A partial update reads it, and so does a body that may be '
-                .'absent entirely.';
+            // Why: a partial type that only a merge patch holds, as a nested object, is read by no partial update and
+            // no optional body, so the sentence that says one does would be false.
+            $findings[] = $dto->readers === [] && $dto->mergedBy !== []
+                ? 'The partial type: every property is `Optional`, and `toArray()` leaves out the ones the client did '
+                    .'not send.'
+                : 'The partial type: every property is `Optional`, and `toArray()` leaves out the '
+                    .'ones the client did not send. A partial update reads it, and so does a body that may be '
+                    .'absent entirely.';
+        }
+
+        if ($readByMerge !== []) {
+            $findings[] = 'A JSON merge patch (RFC 7396) reads it, so an object it holds outside a list is a partial '
+                .'type too: the patch merges that object into the stored one.';
+        } elseif ($heldByMerge) {
+            $findings[] = sprintf(
+                'The JSON merge patch (RFC 7396) of %s holds it as a nested object, which the patch merges into the '
+                    .'stored one, so its required list is read as empty, and an object it holds outside a list is a '
+                    .'partial type too.',
+                self::labels($dto->mergedBy),
+            );
+        }
+
+        if ($dto->partialNested) {
+            foreach (array_diff($dto->readers, $dto->mergedBy) as $label) {
+                $findings[] = sprintf(
+                    '`%s` asks for the names each nested object of this type requires, so they are always set '
+                        .'there: one class serves it and the merge patch.',
+                    CommentText::safe($label),
+                );
+            }
         }
 
         $findings[] = $dto->readers === []
-            ? ($dto->partial
-                ? 'No operation reads this type. It is generated beside the full one for every body, so '
-                    .'that adding or removing a `required` property never creates or deletes a name '
-                    .'somebody has already imported.'
-                : 'No operation reads this type directly: it is the type of a property of another DTO, or '
-                    .'the full type of a body that only a partial update or an optional body sends.')
+            ? ($dto->partialNested
+                ? 'No operation reads this type directly: it is the type of a property of another DTO.'
+                : ($dto->partial
+                    ? 'No operation reads this type. It is generated beside the full one for every body, so '
+                        .'that adding or removing a `required` property never creates or deletes a name '
+                        .'somebody has already imported.'
+                    : 'No operation reads this type directly: it is the type of a property of another DTO, or '
+                        .'the full type of a body that only a partial update or an optional body sends.'))
             : 'Read by '.implode(', ', array_map(
                 static fn (string $label): string => '`'.CommentText::safe($label).'`',
                 $dto->readers,
             )).'.';
 
         return [...$findings, ...$dto->findings];
+    }
+
+    /**
+     * Operation labels in a sentence, quoted, with the separator English uses.
+     *
+     * @param  list<string>  $labels
+     */
+    private static function labels(array $labels): string
+    {
+        $quoted = array_map(static fn (string $label): string => '`'.CommentText::safe($label).'`', $labels);
+        $last = array_pop($quoted);
+
+        return $quoted === [] ? (string) $last : implode(', ', $quoted).' and '.$last;
     }
 }

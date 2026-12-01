@@ -126,6 +126,10 @@ final readonly class RuleSet
      *                             merge patch is partial whatever the method): its top-level names are all `sometimes`,
      *                             so `dto()` reads the partial type, since a full one's `from()` would read a name the
      *                             rules let through absent
+     * @param  bool  $partialNested  whether the nested objects of the body, outside an array's items, read their
+     *                               required list as empty too: a merge patch read alone. `dto()` then reads a partial
+     *                               type for each of them, since a full one's `from()` would read a name the rules let
+     *                               through absent
      */
     public function __construct(
         public array $rules = [],
@@ -153,6 +157,7 @@ final readonly class RuleSet
         public array $undeclaredKeys = [],
         public array $commaLists = [],
         public bool $partialBody = false,
+        public bool $partialNested = false,
     ) {}
 
     /**

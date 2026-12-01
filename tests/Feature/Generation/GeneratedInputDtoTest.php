@@ -9,6 +9,8 @@ use Gcob\LaraSpecFirst\Generation\InputDtoEmitter;
 use Gcob\LaraSpecFirst\Tests\Fixtures\Generated\Data\AddressInputDto;
 use Gcob\LaraSpecFirst\Tests\Fixtures\Generated\Data\NewUserInputDto;
 use Gcob\LaraSpecFirst\Tests\Fixtures\Generated\Data\NewUserPartialInputDto;
+use Gcob\LaraSpecFirst\Tests\Fixtures\Generated\Data\UpdateHomePartialInputDto;
+use Gcob\LaraSpecFirst\Tests\Fixtures\Generated\Data\UpdateHomeRoomsItemInputDto;
 use Gcob\LaraSpecFirst\Tests\Fixtures\Generated\Requests\UpdateUserRequest;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Contracts\Support\Arrayable;
@@ -809,3 +811,19 @@ it('stores the right instant through a model\'s datetime cast', function (string
     'a Toronto app' => ['America/Toronto', 'America/Toronto', '2026-12-01T19:00:00+02:00', '2026-12-01 12:00:00'],
     'a config changed only at run time' => ['America/Toronto', 'Asia/Tokyo', '2026-12-01T19:00:00+02:00', '2026-12-01 12:00:00'],
 ]);
+
+// A merge patch merges a nested object into the stored one, so the partial type holds only what was sent at every
+// level, and a list's items are whole values that keep their required names.
+it('builds a nested object of a merge patch with Optional for what was not sent', function (): void {
+    $dto = UpdateHomePartialInputDto::from(['address' => ['city' => 'Laval'], 'rooms' => [['name' => 'Kitchen']]]);
+    $address = $dto->address instanceof Optional ? null : $dto->address;
+    $rooms = $dto->rooms instanceof Optional ? [] : $dto->rooms;
+
+    expect($address?->street)->toBeInstanceOf(Optional::class)
+        ->and($address?->city)->toBe('Laval')
+        ->and($rooms)->toHaveCount(1)
+        ->and($rooms[0])->toBeInstanceOf(UpdateHomeRoomsItemInputDto::class)
+        ->and($rooms[0]->name)->toBe('Kitchen')
+        ->and($dto->toArray())->toBe(['address' => ['city' => 'Laval'], 'rooms' => [['name' => 'Kitchen']]])
+        ->and(UpdateHomePartialInputDto::from(['address' => ['city' => 'Laval']])->toArray())->toBe(['address' => ['city' => 'Laval']]);
+});

@@ -251,6 +251,28 @@ final class RuleWalk
     public int $underItems = 0;
 
     /**
+     * The media types read beside a merge patch, when one is read at all: the ones that read a nested object's required
+     * list as written.
+     *
+     * @var list<string>
+     */
+    public array $besideMergePatch = [];
+
+    /**
+     * Whether an object reads its required list as empty here: the body's own root when the body is partial, and below
+     * it, an object of a merge patch read alone, outside an array's items (RFC 7396 merges an object into the stored
+     * one and replaces an array whole) and outside the query string, which is never merged into anything.
+     */
+    public function readsListAsEmpty(bool $topLevel): bool
+    {
+        if ($topLevel) {
+            return $this->partialBody;
+        }
+
+        return $this->mergePatchAlone && $this->underItems === 0 && $this->textSource !== 'query string';
+    }
+
+    /**
      * The key the request's failures about the body itself are answered on.
      */
     public string $rootKey = 'body';
