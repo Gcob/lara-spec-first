@@ -641,10 +641,9 @@ tags: [versions, conventions, planning]
   more than 14 significant digits, which it judges as the double PHP reads (`0.30000000000000004` is no multiple of
   `0.01`, where `multiple_of` rounds it to `0.3` and passes it, by the server's `precision` setting); from Laravel 12.74
   and 13.44, a text whose exponent is outside `[-1000, 1000]`, which `multiple_of` refuses whatever its value; and from
-  13.44, a text with a vertical tab around the digits, which `numeric` and `multiple_of` refuse. So
-  `1e99999999999999999999` and `1e1001` are multiples of 2, and pass, on every Laravel. From Laravel 13.44, `numeric`
-  refuses a vertical tab or a form feed around the digits, and `multiple_of` with it; `MultipleOf` judges the number
-  Laravel's trim reads (`\v4` is a multiple of 2) and leaves the refusal to the type rule beside it. The reasoning is in
+  13.44, a text with a vertical tab around the digits, which `numeric` and `multiple_of` refuse, where `MultipleOf`
+  judges the number Laravel's trim reads (`\v4` is a multiple of 2) and leaves the refusal to the type rule beside it.
+  So `1e99999999999999999999` and `1e1001` are multiples of 2, and pass, on every Laravel. The reasoning is in
   [ADR 0021](./docs/project/decisions/0021-judge-multipleof-from-the-digits.md), and this ships
   [#214](https://github.com/Gcob/lara-spec-first/issues/214).
 

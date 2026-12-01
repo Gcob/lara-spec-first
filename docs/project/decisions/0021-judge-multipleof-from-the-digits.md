@@ -118,8 +118,9 @@ form feed before a digit, fails here too. A failure is added with `addFailure()`
 compares the rule with Laravel's `multiple_of` on generated values (signs, leading and trailing zeros, points,
 fractions, `e` and `E` exponents, whitespace and a list of special texts) beside `numeric`, on errors and on `failed()`,
 and holds it to the same answer on every pair where Laravel answers. Its reference runs with Laravel's exponent range
-lifted, because from 12.74 and 13.44 that range is the one thing `multiple_of` adds, and a test of its own pins it. The
-pairs where Laravel throws are judged by their own rows.
+lifted, because from 12.74 and 13.44 that range is what `multiple_of` adds to the values the loop holds, and a test of
+its own pins it (the vertical tab, which 13.44's `numeric` also refuses, has a test of its own too, and the loop has no
+such text). The pairs where Laravel throws are judged by their own rows.
 
 **A text whose exponent PHP cannot hold is judged, no longer refused.** `1e99999999999999999999` is a multiple of 2,
 since `10^n` is one for every `n` of 1 or more, so it passes. Divided by 3, it fails. The text bound ADR 0020 stated is
@@ -201,8 +202,9 @@ keyed `multiple_of` or `<field>.multiple_of`, and the `failed()` entry are what 
   on a text with a vertical tab around the digits.** `1e1001` by 2 passes here and `multiple_of` refuses it, as it does
   `0e1001`, whatever the value: the contract accepts both, so this rule keeps judging them. `\v4` by 2 passes here
   (Laravel's trim reads 4), while `numeric` beside it reports the text from 13.44, and an `integer` beside it takes it
-  on every version. A test names the versions on each side, and the seeded test compares with Laravel's arithmetic with
-  the range lifted.
+  on every version. A test per departure names the versions on each side (the vertical tab test compares `multiple_of`
+  beside `numeric` up to 13.43 and from 13.44), and the seeded test compares with Laravel's arithmetic with the range
+  lifted.
 - **The arithmetic is the package's.** A seeded test against Laravel's `multiple_of` pins it, and a change to how the
   rule reads a number has to keep that test green. A request generated before keeps `multiple_of` until the next
   `spec:build`.

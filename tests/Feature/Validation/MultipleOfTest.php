@@ -382,11 +382,16 @@ it('departs from multiple_of on an exponent past Laravel\'s range, from Laravel 
 
 // A vertical tab around the digits is a number to `is_numeric()` and to the `integer` rule, and `trim()` strips it, so
 // the rule judges the number Laravel's trim reads. From Laravel 13.44 `numeric` refuses the text, and `multiple_of`
-// with it: whether the text is a number is the type rule's call, and the rule leaves it there.
+// with it: whether the text is a number is the type rule's call, and the rule leaves it there. So the rule passes the
+// text on every version, and `multiple_of` beside `numeric` passes it up to 13.43 and refuses it from 13.44.
 it('judges a text with a vertical tab around the digits by the number it trims to', function (string $value, bool $passes): void {
     foreach ([[], ['integer']] as $typeRules) {
         expect(validatorForMultipleOf($value, $typeRules, new MultipleOf('2'))->passes())->toBe($passes);
     }
+
+    $numericRefuses = version_compare(app()->version(), '13.44.0', '>=');
+
+    expect(validatorForMultipleOf($value, ['numeric'], 'multiple_of:2')->passes())->toBe($passes && ! $numericRefuses);
 })->with([
     'a vertical tab before a multiple' => ["\v4", true],
     'a vertical tab after a multiple' => ["4\v", true],
@@ -460,18 +465,24 @@ it('answers as multiple_of does on a seeded set of numbers', function (): void {
     }
 
     $mismatches = [];
+    $compared = 0;
 
     foreach ($values as $value) {
         foreach (['2', '0.25', '0.1', '3', '7', '5', '0.001', '1.0E+20', '1.5E-7', '12.5', '0', '0.0625'] as $divisor) {
             $ours = validatorForMultipleOf($value, ['numeric'], new MultipleOf($divisor));
 
+            $reference = validatorForMultipleOf($value, ['numeric'], 'multiple_of:'.$divisor);
+
+            // Outside the `try`: a Laravel that drops the method must fail the loop, not skip every pair.
+            $reference->ensureExponentWithinAllowedRangeUsing(fn (): bool => true);
+
             try {
-                $reference = validatorForMultipleOf($value, ['numeric'], 'multiple_of:'.$divisor);
-                $reference->ensureExponentWithinAllowedRangeUsing(fn (): bool => true);
                 $same = $ours->errors()->toArray() === $reference->errors()->toArray() && $ours->failed() === $reference->failed();
             } catch (Throwable) {
                 continue;
             }
+
+            $compared++;
 
             if (! $same) {
                 $mismatches[] = json_encode($value).' by '.$divisor;
@@ -479,5 +490,6 @@ it('answers as multiple_of does on a seeded set of numbers', function (): void {
         }
     }
 
-    expect($mismatches)->toBe([]);
+    expect($mismatches)->toBe([])
+        ->and($compared)->toBeGreaterThan(10000);
 });

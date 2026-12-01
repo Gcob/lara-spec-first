@@ -90,9 +90,11 @@ final class MultipleOf implements ValidationRule, ValidatorAwareRule
             return;
         }
 
-        // Why: `is_numeric()` is what Laravel's `numeric` does without `strict` up to 13.43. Asking `validateNumeric()`
-        // would follow 13.44, but it types its parameters differently from one Laravel to the next
-        // (`array{0: 'strict'}` on 12), and static analysis cannot satisfy them all.
+        // Why: whether a text is a number is the type rule's call beside this one, so this rule asks `is_numeric()`
+        // (what `numeric` does without `strict` up to 13.43) and judges the number a vertical tab trims to, where
+        // `numeric` refuses it from 13.44. Asking `validateNumeric()` would also follow 13.44, but it types its
+        // parameters differently from one Laravel to the next (`array{0: 'strict'}` on 12), which PHPStan cannot
+        // satisfy on every version.
         $passes = is_numeric($value)
             && is_numeric($this->divisor)
             && self::isMultiple(is_string($value) ? trim($value) : self::textOf($value), trim($this->divisor));
