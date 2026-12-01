@@ -96,7 +96,7 @@ the release that made it, with upgrade notes when it asks for a change in your c
 upgrade, and pin a minor in the meantime:
 
 ```bash
-composer require gcob/lara-spec-first:^0.2
+composer require gcob/lara-spec-first:^0.3
 ```
 
 ---
@@ -107,9 +107,9 @@ We are building in public. The [project board](https://github.com/users/Gcob/pro
 is in flight, what is done, and in which order. This section is the shape of the whole thing, and
 [CONTRIBUTING.md](./CONTRIBUTING.md) is how to get involved.
 
-**Where we are:** Phase 1 shipped as `0.1.0`, and Phase 2 is in progress: `0.2.0` shipped its first half, the generated
-request validation and the input DTOs, and the response DTOs have been built since (`Unreleased`). The response
-factories are next.
+**Where we are:** Phase 1 shipped as `0.1.0`, and Phase 2 is in progress: `0.2.0` shipped the request side, the
+generated request validation and the input DTOs, and `0.3.0` the response DTOs and the typed `routeAction`. The response
+DTO factories are still to come, with no release named.
 
 **The next release** is the board filtered on its milestone, the open release milestone with the lowest version (`1.0`
 is the release of 1.0 itself), and `just status` prints it. What ships by 1.0 carries the `v1` label, as
@@ -136,9 +136,12 @@ the sanitized public copy of the specification.
 **`0.2.0` shipped the request side.** `spec:build` reads the schemas of the request body and the `query` parameters and
 writes one `FormRequest` per operation and the input DTOs, with the rules the contract states and a named finding for
 every constraint no Laravel rule can hold. `spec:doctor` reports what a request cannot enforce, and the known gaps are
-listed in the [changelog](./CHANGELOG.md). **What remains of Phase 2:** the response DTO factories, `x-model` and the
-CRUD defaults, `security` as an authorization check, the Faker mocks, pagination and rate limiting, and the sanitized
-public copy.
+listed in the [changelog](./CHANGELOG.md). **`0.3.0` shipped the response side.** `spec:build` writes a response DTO for
+each documented response shape, the generated `routeAction` returns it, and the generated parent sends the status the
+contract declares. A generated request also validates more of what the contract states, and the
+[changelog](./CHANGELOG.md) lists what an upgrade changes. **What remains of Phase 2:** the response DTO factories,
+`x-model` and the CRUD defaults, `security` as an authorization check, the Faker mocks, pagination and rate limiting,
+and the sanitized public copy.
 
 **Four configuration blocks are inert until this phase lands**, and `config/lara-spec-first.php` says which beside each
 one. Changing one has no effect today.

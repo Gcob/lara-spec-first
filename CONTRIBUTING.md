@@ -24,8 +24,9 @@ how changes get merged.
 ## Project status
 
 `lara-spec-first` is young. Phase 1 shipped as `0.1.0`, `0.2.0` shipped the request side of
-[Phase 2](./README.md#phase-2-the-generated-pipeline) (`FormRequest`s and input DTOs), and the rest of it is in flight.
-The package is usable today, but its public API is not stable before `1.0`: a minor release can break your build, and
+[Phase 2](./README.md#phase-2-the-generated-pipeline) (`FormRequest`s and input DTOs), `0.3.0` the response DTOs and the
+typed `routeAction`, and the rest of it is in flight. The package is usable today, but its public API is not stable
+before `1.0`: a minor release can break your build, and
 [the installation section of the README](./README.md#installation) says how to pin a minor in the meantime. The tooling
 below is in place and works today.
 

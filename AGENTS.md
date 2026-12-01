@@ -24,21 +24,22 @@ This package is **Spec-First**: the OpenAPI contract is the source of truth, and
 would make the code authoritative over the spec, it is going the wrong way.
 
 Phase 1 shipped as `0.1.0`, `0.2.0` shipped the request side of [Phase 2](./README.md#phase-2-the-generated-pipeline)
-(`FormRequest`s and input DTOs), and the rest of it is in flight. It reads a specification file, refuses what it cannot
-serve, and generates the PHP that serves it: `spec:build` emits the routes and one controller per operation, and the
-provider loads them at boot without opening a specification. `x-controller` is read, so an operation that declares one
-gets a parent it may extend and a route that points at the child once that class exists; an operation that declares none
-stays `final`. `spec:make` scaffolds that child on request, for one operation, a `--tag` or `--all`, offers to write
-`x-controller` into the specification when it is missing, and builds afterwards; the build itself never scaffolds, it
-names the invocation. `spec:doctor` reports what the package will honor, what it will not, and the routing table that
-results, read-only always and asserted to be. Validation is built: `spec:build` emits one `FormRequest` per operation
-that states anything about its input and declares it as `routeAction`'s first parameter, with the whole mapping table
-applied and whatever no Laravel rule means the same as named in the generated file's own findings rather than dropped.
-It also emits one input DTO pair per request body, `NewUserInputDto` and `NewUserPartialInputDto`, and the request
-returns the one its method reads from `dto()`. It also emits one response DTO per documented response shape (`UserDto`,
-never `UserInputDto`), and the generated controller's findings name the DTO of each status. No factory is generated yet,
-and `routeAction` returns the DTO of the success statuses (`mixed` where none has one), while the generated parent's
-`callAction()` sends the status the contract declares through the shipped `SuccessStatus`, so a child never has to. The
+(`FormRequest`s and input DTOs), `0.3.0` the response DTOs and the typed `routeAction`, and the rest of it is in flight.
+It reads a specification file, refuses what it cannot serve, and generates the PHP that serves it: `spec:build` emits
+the routes and one controller per operation, and the provider loads them at boot without opening a specification.
+`x-controller` is read, so an operation that declares one gets a parent it may extend and a route that points at the
+child once that class exists; an operation that declares none stays `final`. `spec:make` scaffolds that child on
+request, for one operation, a `--tag` or `--all`, offers to write `x-controller` into the specification when it is
+missing, and builds afterwards; the build itself never scaffolds, it names the invocation. `spec:doctor` reports what
+the package will honor, what it will not, and the routing table that results, read-only always and asserted to be.
+Validation is built: `spec:build` emits one `FormRequest` per operation that states anything about its input and
+declares it as `routeAction`'s first parameter, with the whole mapping table applied and whatever no Laravel rule means
+the same as named in the generated file's own findings rather than dropped. It also emits one input DTO pair per request
+body, `NewUserInputDto` and `NewUserPartialInputDto`, and the request returns the one its method reads from `dto()`. It
+also emits one response DTO per documented response shape (`UserDto`, never `UserInputDto`), and the generated
+controller's findings name the DTO of each status. No factory is generated yet, and `routeAction` returns the DTO of the
+success statuses (`mixed` where none has one), while the generated parent's `callAction()` sends the status the contract
+declares through the shipped `SuccessStatus`, so a child never has to. The
 [project board](https://github.com/users/Gcob/projects/1) is the authoritative list of what exists and what is in
 flight, and `gh issue list --repo Gcob/lara-spec-first` reads it from a session. An open card is work that is not done,
 which a checked box in a file could only claim as accurately as somebody remembered to edit it.
