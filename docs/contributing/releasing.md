@@ -48,8 +48,8 @@ are the same string.
 **These steps are the factory's.** They end with a merged release pull request.
 
 1. **The lot is closed.** Every card of the lot that carries this release's milestone is merged, the lot's lesson is
-   written and its box on the lot card is ticked, and the lot card is in `Done`. A card of the lot with no milestone, or
-   a later one, keeps its `Lot` field and does not hold the lot open, since
+   written and its box on the lot card is ticked, and the lot card is in `Done`. The milestone is what holds a lot open:
+   a card of the lot with no milestone, or a later one, keeps its `Lot` field and does not hold the lot open, since
    [no milestone means not planned](./card-management.md#no-milestone-means-not-planned). `release-prep` reads this from
    the release card's `Ready when`.
 2. **`main` is green.** The full matrix and the lowest-dependencies job passed on the commit being released.
