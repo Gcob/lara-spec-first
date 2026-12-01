@@ -25,7 +25,7 @@ tags: [versions, conventions, planning]
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-11-30
+## [0.3.0] - 2026-12-01
 
 The release that types the response side and enforces more of the request side. `spec:build` writes a response DTO for
 each documented response shape, the generated `routeAction` returns it, and the generated parent sends the status the
@@ -221,12 +221,12 @@ Every move of the exit code is major, in either direction. A CI step that gates 
   body, and the doctor names it. Under `query.deep_object_arrays: any`, the array's own keywords (`items`, `minItems`)
   are named too.
 - **From `0` to `2`: every gap the generated files tell.** `spec:doctor` now reports what a generated file's findings
-  say: a body in a media type the package does not read beside one it reads (a CSV body or a JSON Patch beside JSON, a
-  merge patch over another schema than its sibling), a body that is an array, an array `query` parameter written
-  `pipeDelimited` or with the default style, a required name with a dot, a field of two types at 3.1, a field typed only
-  `null`. Fix the contract where the finding says how, or let the CI step accept exit `2`. A `*` name with no type that
-  is `readOnly` or a top-level name of a `PATCH` no longer counts its `required`, so a contract that exited `2` only for
-  that exits `0`.
+  say: a body in a media type the package does not read, alone (`application/xml`, `text/csv`,
+  `application/json; charset=utf-8`) or beside one it reads (a CSV body or a JSON Patch beside JSON, a merge patch over
+  another schema than its sibling), a body that is an array, an array `query` parameter written `pipeDelimited` or with
+  the default style, a required name with a dot, a field of two types at 3.1, a field typed only `null`. Fix the
+  contract where the finding says how, or let the CI step accept exit `2`. A `*` name with no type that is `readOnly` or
+  a top-level name of a `PATCH` no longer counts its `required`, so a contract that exited `2` only for that exits `0`.
 - **From `0` to `2` and from `1` to `2`: a `query` parameter named like a body name.** The build refuses it (see
   `Contracts the build now refuses`), and the doctor reports it under `Routing outcome`: exit `2`, also where the
   refused rule set held a document fault, which the doctor leaves out while the build refuses the operation.
@@ -755,19 +755,20 @@ Every move of the exit code is major, in either direction. A CI step that gates 
   and the integer, number and boolean of a body that is JSON and a form (`type`), a field with no type and an `enum` or
   a `const` in a JSON body, or holding a boolean or a `null` in a query or a form (`enum`), and a recursion through a
   schema with no name (`$ref`). It names what a body or a `query` parameter the request reads only in part states: a
-  body in a media type this package does not read (`content`, on the media type: beside JSON or a form, the generated
-  request judges it by their rules on an empty body, so a required field answers `422`, and the doctor says so), a body
-  whose root is not an object (`type`, what it states, and `required` for a required body), the names an optional form
-  body asks only beside another key (`required`), a `query` array or object whose serialization the request does not
-  read (`type` and what it states, and `required` for an object whose own name is not sent), an array inside a
-  `deepObject` under `query.deep_object_arrays: any` (`type` and each of `items`, `minItems`, `maxItems` and
-  `uniqueItems` it states), and a `deepObject` property named with a bracket, with the closed object around it, which no
-  longer refuses undeclared keys (`additionalProperties`). A keyword the package does not read on a field with no type
-  is still reported once, as `Ignored`, as it was. The generated file's findings are the same, except that a `*` trigger
-  no longer says its `*` twice, and says what it no longer asks for. This is a breaking change: a contract that exited
-  `0` can exit `2`, so a green CI step may turn red. Fix the contract where the finding says how, or let the CI step
-  accept exit `2` until the acknowledgement config is built. The reasoning, and what counts as a gap and what as a
-  standard reading, is in [ADR 0024](./docs/project/decisions/0024-hold-rules-and-report-every-gap.md). This ships
+  body in a media type this package does not read (`content`, on the media type: alone, where nothing judges it, or
+  beside JSON or a form, where the generated request judges it by their rules on an empty body, so a required field
+  answers `422`, and the doctor says so), a body whose root is not an object (`type`, what it states, and `required` for
+  a required body), the names an optional form body asks only beside another key (`required`), a `query` array or object
+  whose serialization the request does not read (`type` and what it states, and `required` for an object whose own name
+  is not sent), an array inside a `deepObject` under `query.deep_object_arrays: any` (`type` and each of `items`,
+  `minItems`, `maxItems` and `uniqueItems` it states), and a `deepObject` property named with a bracket, with the closed
+  object around it, which no longer refuses undeclared keys (`additionalProperties`). A keyword the package does not
+  read on a field with no type is still reported once, as `Ignored`, as it was. The generated file's findings are the
+  same, except that a `*` trigger no longer says its `*` twice, and says what it no longer asks for. This is a breaking
+  change: a contract that exited `0` can exit `2`, so a green CI step may turn red. Fix the contract where the finding
+  says how, or let the CI step accept exit `2` until the acknowledgement config is built. The reasoning, and what counts
+  as a gap and what as a standard reading, is in
+  [ADR 0024](./docs/project/decisions/0024-hold-rules-and-report-every-gap.md). This ships
   [#119](https://github.com/Gcob/lara-spec-first/issues/119) and closes its `0.2.0` `Known limits` item.
 - **A body declared as `application/merge-patch+json` is read as JSON, with its required list read as empty, and so is
   the list of each object it nests outside an array.** A JSON merge patch (RFC 7396) is a partial document whose nested
@@ -780,22 +781,23 @@ Every move of the exit code is major, in either direction. A CI step that gates 
   where it reads a list as written (the top-level list on a `POST` or a `PUT`, or on a `PATCH` under `requests.patch`
   set to `as_written`; a nested object's on every method), so does the one rule set, and the build and the doctor count
   it. Over another schema than theirs, the merge patch is not read: the other media type's rules judge it, stricter and
-  looser than its own schema says (see `Known limits`), and the doctor counts it. A merge patch read alone, nested
-  objects included, leaves nothing for `spec:doctor` to count; a merge patch declared beside `application/json` or a
-  form is counted wherever the one rule set holds it to a list it may leave out, and the doctor says what is true of it:
-  the request asks for names a merge patch may leave out, so it is stricter than the contract, not looser (the build's
-  warning now reads "do not enforce as the contract states it"). `application/json-patch+json` is still not read, and
-  beside a merge patch it is now judged as JSON on its real content, so a JSON Patch document answers `422`; the
-  generated file and the doctor say so for any `+json` media type the package doesn't read beside one it reads, JSON or
-  a form. This is a breaking change: the generated controller's `routeAction` gains the request parameter, so a custom
-  controller of such an operation must take it; a client that sent a value the schema refuses, or a JSON Patch beside a
-  merge patch, now gets a `422`; `spec:doctor` can exit `2` where it exited `0`, for a merge patch beside a media type
-  that reads a list as written, and for a JSON Patch (or another `+json` type the package does not read) beside a merge
-  patch; a schema's partial type that a merge patch reaches, and that a `PATCH` or an optional body also reads, takes
-  partial nested types for both, so a nested property of it may be `Optional` for that `PATCH` or optional body; and a
-  schema or an inline property named like a nested partial type (`AddressPartial` beside an `Address` a merge patch
-  reaches, or `schedule_partial` beside `schedule`) now stops the build, as one named like a body's partial type does.
-  The reasoning is in [ADR 0026](./docs/project/decisions/0026-read-a-patch-body-by-its-media-type-then-the-app.md) and
+  looser than its own schema says (see `Known limits`), as they did on `0.2.0`, and the doctor now counts it. A merge
+  patch read alone, nested objects included, leaves nothing for `spec:doctor` to count; a merge patch declared beside
+  `application/json` or a form is counted wherever the one rule set holds it to a list it may leave out, and the doctor
+  says what is true of it: the request asks for names a merge patch may leave out, so it is stricter than the contract,
+  not looser (the build's warning now reads "do not enforce as the contract states it"). `application/json-patch+json`
+  is still not read, and beside a merge patch it is now judged as JSON on its real content, so a JSON Patch document
+  answers `422`; the generated file and the doctor say so for any `+json` media type the package doesn't read beside one
+  it reads, JSON or a form. This is a breaking change: the generated controller's `routeAction` gains the request
+  parameter, so a custom controller of such an operation must take it; a client that sent a value the schema refuses, or
+  a JSON Patch beside a merge patch, now gets a `422`; `spec:doctor` can exit `2` where it exited `0`, for a merge patch
+  beside a media type that reads a list as written, and for a JSON Patch (or another `+json` type the package does not
+  read) beside a merge patch; a schema's partial type that a merge patch reaches, and that a `PATCH` or an optional body
+  also reads, takes partial nested types for both, so a nested property of it may be `Optional` for that `PATCH` or
+  optional body; and a schema or an inline property named like a nested partial type (`AddressPartial` beside an
+  `Address` a merge patch reaches, or `schedule_partial` beside `schedule`) now stops the build, as one named like a
+  body's partial type does. The reasoning is in
+  [ADR 0026](./docs/project/decisions/0026-read-a-patch-body-by-its-media-type-then-the-app.md) and
   [ADR 0028](./docs/project/decisions/0028-read-the-nested-objects-of-a-merge-patch-as-partial.md).
 - **The partial DTO's findings no longer name the method.** "A `PATCH` reads it" is now "A partial update reads it", and
   the full type of "a body that only a `PATCH` or an optional body sends" says "a partial update", which stays true for
@@ -932,7 +934,8 @@ card that closes it.
 - **A merge patch declared over another schema than its JSON or form sibling is not read, and the sibling's rules judge
   it,** stricter where the sibling refuses what the merge patch allows (`{"title": null}` answers `422` though the merge
   patch's schema allows `null`) and looser where the merge patch states what the sibling does not (its `maxLength: 3` is
-  not applied, so `"abcdef"` answers `200`). The doctor counts it. Describe both media types with one schema.
+  not applied, so `"abcdef"` answers `200`). `0.2.0` answered the same; only the doctor moves, from exit `0` to `2`,
+  since it counts it now. Describe both media types with one schema.
   [#247](https://github.com/Gcob/lara-spec-first/issues/247) decides whether it should be judged that way at all.
 - **A form body that declares an object beside the names a form nests under it asks for the object's required keys, and
   for what the object makes required through `dependentRequired`, when a form sends only the nested names,** though the
@@ -952,19 +955,25 @@ card that closes it.
   default middleware, `""` becomes `null` and is refused. [#157](https://github.com/Gcob/lara-spec-first/issues/157).
 - **A body declared only as `application/json; charset=utf-8` is not read as JSON.** The operation gets no request, so a
   `{}` sent to a body that requires a key reaches the controller; the build says nothing validates it, and the doctor
-  exits `2`. [#177](https://github.com/Gcob/lara-spec-first/issues/177).
+  exits `2`, where `0.2.0` exited `0`. [#177](https://github.com/Gcob/lara-spec-first/issues/177).
 - **A property declared `type: null` accepts any value.** `{"x": 5}` answers `200`; the generated file says `x` states
   no type, and the doctor counts it. [#203](https://github.com/Gcob/lara-spec-first/issues/203).
 - **A keyword the package ignores on a parent object or on a typed field lets a value through while the generated
   request says nothing was left unenforced.** `patternProperties` beside `required: [a, code]` accepts `"code": "abc"`,
   and `not` on a string field accepts the value it refuses. The file says "Nothing was read and left unenforced", where
-  `spec:doctor` names the keyword and exits `2`. [#210](https://github.com/Gcob/lara-spec-first/issues/210) and
+  `spec:doctor` names the keyword and exits `2`. For `patternProperties` beside a required name, `0.2.0`'s build counted
+  it in its unenforced-constraint warning, and this one does not.
+  [#210](https://github.com/Gcob/lara-spec-first/issues/210) and
   [#245](https://github.com/Gcob/lara-spec-first/issues/245).
 - **A JSON number too large for a double reaches `validated()` as `INF` on a `number` field with no `multipleOf`.**
   `{"q": 1e400}` answers `200`; beside a `minimum` it answers `422` with that bound's message, and with a `multipleOf`
   it always answers `422`. [#213](https://github.com/Gcob/lara-spec-first/issues/213).
 - **A form list of booleans with `uniqueItems` accepts two spellings of one boolean.** `flags[]=true&flags[]=1` answers
   `200`, where a JSON list has one spelling per boolean. [#197](https://github.com/Gcob/lara-spec-first/issues/197).
+- **A form feed around the digits of a bounded `integer` or `number` answers `500` where `422` is due, on Laravel 12.x
+  and 13.0.** In an application without `TrimStrings`, and inside a comma list in a default one, Laravel's size rule
+  hands the text to brick/math, which throws; from Laravel 13.44 `numeric` refuses the text first and the answer is
+  `422`. [#265](https://github.com/Gcob/lara-spec-first/issues/265).
 - **Rarer shapes, and findings or messages that say less than they should, are open follow-ups too:**
   [#166](https://github.com/Gcob/lara-spec-first/issues/166),
   [#175](https://github.com/Gcob/lara-spec-first/issues/175),
@@ -981,8 +990,7 @@ card that closes it.
   [#234](https://github.com/Gcob/lara-spec-first/issues/234),
   [#239](https://github.com/Gcob/lara-spec-first/issues/239),
   [#244](https://github.com/Gcob/lara-spec-first/issues/244),
-  [#246](https://github.com/Gcob/lara-spec-first/issues/246),
-  [#265](https://github.com/Gcob/lara-spec-first/issues/265). Each card says its shape.
+  [#246](https://github.com/Gcob/lara-spec-first/issues/246). Each card says its shape.
 - **What `0.2.0` listed still holds** for [#124](https://github.com/Gcob/lara-spec-first/issues/124),
   [#127](https://github.com/Gcob/lara-spec-first/issues/127),
   [#133](https://github.com/Gcob/lara-spec-first/issues/133),
